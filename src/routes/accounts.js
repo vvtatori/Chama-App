@@ -3,13 +3,21 @@ const express = require('express');
 const { getDatabase, runInTransaction } = require('../db/database');
 const auditLog = require('../audit');
 const { startSignedInSession, endSession } = require('../session');
-const { signInLimiter } = require('../rate-limit');
+const { signInLimiter, recoveryLimiter } = require('../rate-limit');
+const recovery = require('../recovery');
+const { RuleError } = require('../errors');
 const {
   hashPassword,
   verifyPassword,
   getDummyHash,
   normaliseEmail,
   readText,
+  checkEmail,
+  checkPasswordPair,
+  findUnexpectedFields,
+  UNEXPECTED_FIELD_MESSAGE,
+  FORGOT_FORM_FIELDS,
+  RESET_FORM_FIELDS,
   validateRegistration
 } = require('../security');
 
@@ -189,6 +197,107 @@ router.post('/register', async (request, response) => {
   }
 
   return response.redirect(303, '/sign-in?notice=registered');
+});
+
+// ---------------------------------------------------------------------------
+// Password recovery (FR-12, FR-13)
+// ---------------------------------------------------------------------------
+router.get('/forgot-password', (request, response) => {
+  response.render('forgot-password', { pageTitle: 'Reset your password' });
+});
+
+router.post('/forgot-password', (request, response) => {
+  const body = request.body || {};
+
+  if (findUnexpectedFields(body, FORGOT_FORM_FIELDS).length > 0) {
+    auditLog.tryWriteAuditEvent({ action: 'password-reset-request', outcome: 'rejected', target: 'unexpected-field' });
+
+    return response.status(400).render('forgot-password', {
+      pageTitle: 'Reset your password',
+      errors: { email: UNEXPECTED_FIELD_MESSAGE }
+    });
+  }
+
+  const email = normaliseEmail(body.email);
+  const emailProblem = checkEmail(email);
+
+  // A badly typed address is the only thing we can say anything about. It tells nobody who has an account.
+  if (emailProblem) {
+    auditLog.tryWriteAuditEvent({ action: 'password-reset-request', outcome: 'rejected', target: 'validation' });
+
+    return response.status(422).render('forgot-password', {
+      pageTitle: 'Reset your password',
+      values: { email },
+      errors: { email: emailProblem }
+    });
+  }
+
+  // Every request counts towards the limit, whether or not the email has an account (SR-11).
+  const limiterKey = buildLimiterKey(email, request.ip);
+  const isBlocked = recoveryLimiter.isBlocked(limiterKey);
+  recoveryLimiter.recordAttempt(limiterKey);
+
+  if (isBlocked) {
+    auditLog.tryWriteAuditEvent({ action: 'password-reset-request', outcome: 'denied', target: 'rate-limited' });
+  } else {
+    recovery.requestPasswordReset(email);
+  }
+
+  // The same answer in every case, including when the limit was hit.
+  return response.render('forgot-password', { pageTitle: 'Reset your password', acknowledged: true });
+});
+
+function renderResetForm(response, status, token, errors) {
+  response.status(status).render('reset-password', {
+    pageTitle: 'Set a new password',
+    formAction: `/reset-password/${token}`,
+    errors
+  });
+}
+
+function renderInvalidLink(response) {
+  response.status(400).render('reset-password', { pageTitle: 'Set a new password', linkIsValid: false });
+}
+
+router.get('/reset-password/:token', (request, response) => {
+  const token = readText(request.params.token);
+
+  if (!recovery.isResetLinkValid(token)) {
+    return renderInvalidLink(response);
+  }
+
+  return renderResetForm(response, 200, token, {});
+});
+
+router.post('/reset-password/:token', async (request, response) => {
+  const token = readText(request.params.token);
+  const body = request.body || {};
+
+  if (findUnexpectedFields(body, RESET_FORM_FIELDS).length > 0) {
+    auditLog.tryWriteAuditEvent({ action: 'password-reset', outcome: 'rejected', target: 'unexpected-field' });
+    return renderResetForm(response, 400, token, { password: UNEXPECTED_FIELD_MESSAGE });
+  }
+
+  const password = readText(body.password);
+  const errors = checkPasswordPair(password, readText(body.passwordConfirmation));
+
+  if (Object.keys(errors).length > 0) {
+    auditLog.tryWriteAuditEvent({ action: 'password-reset', outcome: 'rejected', target: 'validation' });
+    return renderResetForm(response, 422, token, errors);
+  }
+
+  try {
+    await recovery.completePasswordReset(token, password);
+  } catch (error) {
+    if (!(error instanceof RuleError)) {
+      throw error;
+    }
+
+    auditLog.tryWriteAuditEvent({ action: 'password-reset', outcome: 'rejected', target: 'invalid-link' });
+    return renderInvalidLink(response);
+  }
+
+  return response.redirect(303, '/sign-in?notice=password-reset');
 });
 
 module.exports = router;

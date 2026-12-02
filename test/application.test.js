@@ -38,6 +38,7 @@ test.beforeEach(async () => {
   accounts = await seedDatabase({ reset: true });
   signInLimiter.clearAll();
   recoveryLimiter.clearAll();
+  fs.rmSync(process.env.OUTBOX_DIR, { recursive: true, force: true }); // an empty test inbox
 });
 
 // ---------------------------------------------------------------------------
@@ -731,4 +732,205 @@ test('NFR-04: if the audit write fails during an add, the payment is not saved',
   assert.strictEqual(response.status, 500);
   assert.ok(!response.text.includes('forced audit failure'));
   assert.strictEqual(countRows('contributions'), 2);
+});
+
+// ---------------------------------------------------------------------------
+// Stage 8: password recovery
+// ---------------------------------------------------------------------------
+
+const NEW_PASSWORD = 'a-brand-new-long-password';
+
+function readOutboxFiles() {
+  if (!fs.existsSync(process.env.OUTBOX_DIR)) {
+    return [];
+  }
+
+  return fs.readdirSync(process.env.OUTBOX_DIR).map((fileName) => fs.readFileSync(path.join(process.env.OUTBOX_DIR, fileName), 'utf8'));
+}
+
+// The reset link is the only path in the message that starts with /reset-password/.
+function readLatestResetPath() {
+  const messages = readOutboxFiles();
+  const match = /\/reset-password\/[A-Za-z0-9_-]{43}/.exec(messages[messages.length - 1] || '');
+  return match ? match[0] : null;
+}
+
+// A page can differ between two requests only by its CSRF token, so that is removed before comparing.
+function withoutTokens(text) {
+  return text.replace(/name="csrfToken" value="[^"]*"/g, '').replace(/"csrfToken":"[^"]*"/g, '');
+}
+
+async function requestReset(client, email) {
+  return client.submitForm('/forgot-password', '/forgot-password', { email });
+}
+
+test('TC-FR-12: a registered and an unknown email get exactly the same answer', async () => {
+  const known = await requestReset(createClient(), accounts.jane.email);
+  const unknown = await requestReset(createClient(), 'nobody.here@example.com');
+
+  assert.strictEqual(known.status, 200);
+  assert.strictEqual(unknown.status, 200);
+  assert.strictEqual(withoutTokens(known.text), withoutTokens(unknown.text));
+});
+
+test('TC-FR-12: only a registered email gets a message, and only a digest of the link is stored', async () => {
+  await requestReset(createClient(), 'nobody.here@example.com');
+  assert.strictEqual(readOutboxFiles().length, 0);
+  assert.strictEqual(countRows('reset_tokens'), 0);
+
+  await requestReset(createClient(), accounts.jane.email);
+  const resetPath = readLatestResetPath();
+  assert.ok(resetPath, 'the message should contain a reset link');
+  assert.strictEqual(countRows('reset_tokens'), 1);
+
+  const token = resetPath.split('/').pop();
+  const stored = getDatabase().prepare('SELECT token_digest FROM reset_tokens').get().token_digest;
+  assert.notStrictEqual(stored, token);
+  assert.ok(!stored.includes(token));
+});
+
+test('TC-FR-12: a badly formed address is rejected without sending anything', async () => {
+  const response = await requestReset(createClient(), 'not-an-email');
+
+  assert.strictEqual(response.status, 422);
+  assert.ok(response.text.includes('Enter a valid email address.'));
+  assert.strictEqual(readOutboxFiles().length, 0);
+});
+
+test('TC-SR-11: after five requests the sixth gets the same answer but sends nothing', async () => {
+  const client = createClient();
+  const answers = [];
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const answer = await requestReset(client, accounts.jane.email);
+    assert.strictEqual(answer.status, 200);
+    answers.push(withoutTokens(answer.text));
+  }
+
+  // The sixth answer cannot be told apart from the first.
+  assert.strictEqual(answers[5], answers[0]);
+
+  assert.strictEqual(readOutboxFiles().length, 5);
+  assert.strictEqual(findAuditEvents('password-reset-request', 'denied').length, 1);
+});
+
+test('TC-FR-13: the link opens a form, the new password works and the old one does not', async () => {
+  await requestReset(createClient(), accounts.jane.email);
+  const resetPath = readLatestResetPath();
+
+  const client = createClient();
+  const formPage = await client.get(resetPath);
+  assert.strictEqual(formPage.status, 200);
+  assert.ok(formPage.text.includes('Set a new password'));
+
+  const response = await client.submitForm(resetPath, resetPath, { password: NEW_PASSWORD, passwordConfirmation: NEW_PASSWORD });
+  assert.strictEqual(response.status, 303);
+  assert.strictEqual(response.location, '/sign-in?notice=password-reset');
+  assert.strictEqual(findAuditEvents('password-reset', 'success').length, 1);
+
+  const newSignIn = await createClient().submitForm('/sign-in', '/sign-in', { email: accounts.jane.email, password: NEW_PASSWORD });
+  const oldSignIn = await createClient().submitForm('/sign-in', '/sign-in', { email: accounts.jane.email, password: accounts.jane.password });
+  assert.strictEqual(newSignIn.status, 303);
+  assert.strictEqual(oldSignIn.status, 401);
+});
+
+test('TC-FR-13: a link works only once', async () => {
+  await requestReset(createClient(), accounts.jane.email);
+  const resetPath = readLatestResetPath();
+  const fields = { password: NEW_PASSWORD, passwordConfirmation: NEW_PASSWORD };
+
+  const first = await createClient().submitForm(resetPath, resetPath, fields);
+  const second = await createClient().submitForm(resetPath, resetPath, { password: 'another-long-password-1', passwordConfirmation: 'another-long-password-1' });
+  const opened = await createClient().get(resetPath);
+
+  assert.strictEqual(first.status, 303);
+  assert.strictEqual(second.status, 400);
+  assert.strictEqual(opened.status, 400);
+
+  const signIn = await createClient().submitForm('/sign-in', '/sign-in', { email: accounts.jane.email, password: NEW_PASSWORD });
+  assert.strictEqual(signIn.status, 303);
+});
+
+test('TC-FR-13: an expired link is refused', async () => {
+  await requestReset(createClient(), accounts.jane.email);
+  const resetPath = readLatestResetPath();
+
+  getDatabase().prepare('UPDATE reset_tokens SET created_at = created_at - 3600000, expires_at = expires_at - 3600000').run();
+
+  const client = createClient();
+  assert.strictEqual((await client.get(resetPath)).status, 400);
+
+  const response = await client.submitForm('/forgot-password', resetPath, { password: NEW_PASSWORD, passwordConfirmation: NEW_PASSWORD });
+  assert.strictEqual(response.status, 400);
+  assert.strictEqual(findAuditEvents('password-reset', 'rejected').length, 1);
+});
+
+test('TC-FR-13: asking again cancels the earlier link', async () => {
+  await requestReset(createClient(), accounts.jane.email);
+  const firstPath = readLatestResetPath();
+  await requestReset(createClient(), accounts.jane.email);
+  const secondPath = readLatestResetPath();
+
+  assert.notStrictEqual(firstPath, secondPath);
+  assert.strictEqual((await createClient().get(firstPath)).status, 400);
+  assert.strictEqual((await createClient().get(secondPath)).status, 200);
+});
+
+test('TC-FR-13: a made-up or malformed link is refused', async () => {
+  const client = createClient();
+
+  assert.strictEqual((await client.get('/reset-password/' + 'a'.repeat(43))).status, 400);
+  assert.strictEqual((await client.get('/reset-password/short')).status, 400);
+  assert.strictEqual((await client.get("/reset-password/'%20OR%201=1--")).status, 400);
+});
+
+test('TC-FR-13: a weak or mismatched new password is refused and the link still works afterwards', async () => {
+  await requestReset(createClient(), accounts.jane.email);
+  const resetPath = readLatestResetPath();
+  const client = createClient();
+
+  const tooShort = await client.submitForm(resetPath, resetPath, { password: 'short', passwordConfirmation: 'short' });
+  const mismatch = await client.submitForm(resetPath, resetPath, { password: NEW_PASSWORD, passwordConfirmation: NEW_PASSWORD + 'x' });
+
+  assert.strictEqual(tooShort.status, 422);
+  assert.strictEqual(mismatch.status, 422);
+  assert.strictEqual((await client.get(resetPath)).status, 200);
+});
+
+test('TC-FR-13: a field the form never sends is rejected', async () => {
+  await requestReset(createClient(), accounts.jane.email);
+  const resetPath = readLatestResetPath();
+  const response = await createClient().submitForm(resetPath, resetPath, { password: NEW_PASSWORD, passwordConfirmation: NEW_PASSWORD, role: 'treasurer' });
+
+  assert.strictEqual(response.status, 400);
+  assert.strictEqual(getDatabase().prepare('SELECT role FROM users WHERE id = ?').get(accounts.jane.id).role, 'member');
+});
+
+test('TC-FR-13: a reset signs the user out everywhere', async () => {
+  const janesBrowser = await signInAs(accounts.jane);
+  assert.strictEqual((await janesBrowser.get('/dashboard')).status, 200);
+
+  await requestReset(createClient(), accounts.jane.email);
+  const resetPath = readLatestResetPath();
+  await createClient().submitForm(resetPath, resetPath, { password: NEW_PASSWORD, passwordConfirmation: NEW_PASSWORD });
+
+  assert.strictEqual((await janesBrowser.get('/dashboard')).status, 302);
+});
+
+test('TC-SR-10: no token, link or email address ends up in the audit log', async () => {
+  await requestReset(createClient(), accounts.jane.email);
+  const token = readLatestResetPath().split('/').pop();
+
+  const everything = JSON.stringify(getDatabase().prepare('SELECT * FROM audit_events').all());
+
+  assert.ok(!everything.includes(token));
+  assert.ok(!everything.includes(accounts.jane.email));
+  assert.ok(!everything.includes('reset-password'));
+});
+
+test('TC-SR-08: the recovery forms need a CSRF token', async () => {
+  const forgot = await createClient().post('/forgot-password', { email: accounts.jane.email });
+
+  assert.strictEqual(forgot.status, 403);
+  assert.strictEqual(readOutboxFiles().length, 0);
 });

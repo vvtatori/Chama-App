@@ -148,6 +148,7 @@ function parsePositiveInteger(value) {
 
 // The fields each form is allowed to send. Anything else is treated as tampering.
 const REGISTER_FORM_FIELDS = ['csrfToken', 'fullName', 'email', 'password', 'passwordConfirmation'];
+const FORGOT_FORM_FIELDS = ['csrfToken', 'email'];
 const RESET_FORM_FIELDS = ['csrfToken', 'password', 'passwordConfirmation'];
 const ADD_FORM_FIELDS = ['csrfToken', 'memberId', 'amount', 'paymentDate', 'period', 'method', 'reference', 'note'];
 const EDIT_FORM_FIELDS = ['csrfToken', 'version', 'amount', 'paymentDate', 'period', 'method', 'reference', 'note', 'reason'];
@@ -378,6 +379,7 @@ module.exports = {
   findUnexpectedFields,
   UNEXPECTED_FIELD_MESSAGE,
   REGISTER_FORM_FIELDS,
+  FORGOT_FORM_FIELDS,
   RESET_FORM_FIELDS,
   ADD_FORM_FIELDS,
   EDIT_FORM_FIELDS,
