@@ -1,9 +1,10 @@
 const express = require('express');
 const path = require('node:path');
 
-const { loadSession, verifyCsrfToken, requireSignIn } = require('./session');
+const { loadSession, verifyCsrfToken } = require('./session');
 const { renderErrorPage } = require('./errors');
 const accountRoutes = require('./routes/accounts');
+const ledgerRoutes = require('./routes/ledger');
 
 const app = express();
 
@@ -50,11 +51,7 @@ app.use(verifyCsrfToken);
 
 app.use(accountRoutes);
 
-// TEMPORARY (Stage 5 only): a bare dashboard so you can see that signing in works.
-// Stage 6 replaces it with the real dashboard in routes/ledger.js.
-app.get('/dashboard', requireSignIn, (request, response) => {
-  response.render('dashboard', { pageTitle: 'Dashboard', activePage: 'dashboard', cards: [] });
-});
+app.use(ledgerRoutes);
 
 // Nothing matched: show the shared page for "not found".
 app.use((request, response) => {

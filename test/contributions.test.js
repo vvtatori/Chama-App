@@ -159,3 +159,79 @@ test('database rules still stop bad data that skipped the app checks', () => {
       .run(accounts.jane.id, accounts.treasurer.id)
   );
 });
+
+// ---------------------------------------------------------------------------
+// Stage 6: reading contributions
+// ---------------------------------------------------------------------------
+
+test('TC-FR-04: a member only gets their own contributions and total', () => {
+  const rows = contributions.listContributions(accounts.jane.id);
+
+  assert.strictEqual(rows.length, 1);
+  assert.strictEqual(rows[0].member_name, 'Jane Kamau');
+  assert.strictEqual(contributions.sumActiveContributions(accounts.jane.id), 500000);
+  assert.strictEqual(contributions.sumActiveContributions(accounts.john.id), 200000);
+});
+
+test('TC-FR-04: a member with no contributions gets an empty list and a zero total', () => {
+  const result = getDatabase()
+    .prepare("INSERT INTO users (full_name, email, password_hash, role) VALUES ('New Member', 'new.member@example.com', 'x', 'member')")
+    .run();
+  const newMemberId = Number(result.lastInsertRowid);
+
+  assert.deepStrictEqual(contributions.listContributions(newMemberId), []);
+  assert.strictEqual(contributions.sumActiveContributions(newMemberId), 0);
+});
+
+test('TC-FR-05: the group list has both seeded records and the group total is KES 7,000.00', () => {
+  const rows = contributions.listContributions(null);
+
+  assert.strictEqual(rows.length, 2);
+  assert.strictEqual(contributions.sumActiveContributions(null), 700000);
+});
+
+test('TC-FR-06: after recording KES 1,250.50 for Jane the totals add up', () => {
+  contributions.createContribution(accounts.treasurer.id, validData(accounts.jane.id));
+
+  assert.strictEqual(contributions.sumActiveContributions(accounts.jane.id), 625050);
+  assert.strictEqual(contributions.sumActiveContributions(null), 825050);
+});
+
+test('the list is newest payment first', () => {
+  contributions.createContribution(accounts.treasurer.id, { ...validData(accounts.jane.id), paymentDate: '2026-12-05' });
+  const rows = contributions.listContributions(null);
+
+  assert.strictEqual(rows[0].payment_date, '2026-12-05');
+});
+
+test('findContribution returns the member name, or nothing for an unknown ID', () => {
+  assert.strictEqual(contributions.findContribution(1).member_name, 'Jane Kamau');
+  assert.strictEqual(contributions.findContribution(9999), undefined);
+});
+
+test('listHistory returns the first entry with the name of who made it', () => {
+  const history = contributions.listHistory(1);
+
+  assert.strictEqual(history.length, 1);
+  assert.strictEqual(history[0].action, 'create');
+  assert.strictEqual(history[0].changed_by_name, 'Grace Achieng');
+});
+
+test('listMembers returns the members but not the treasurer', () => {
+  const names = contributions.listMembers().map((member) => member.full_name);
+
+  assert.deepStrictEqual(names, ['Jane Kamau', 'John Mwangi']);
+});
+
+test('a search for the apostrophe in a name is safe (bound parameters, SR-06)', () => {
+  const result = getDatabase()
+    .prepare("INSERT INTO users (full_name, email, password_hash, role) VALUES (?, 'miriam@example.com', 'x', 'member')")
+    .run("Miriam O'Brien' OR '1'='1");
+  const memberId = Number(result.lastInsertRowid);
+
+  contributions.createContribution(accounts.treasurer.id, validData(memberId));
+  const rows = contributions.listContributions(memberId);
+
+  assert.strictEqual(rows.length, 1);
+  assert.strictEqual(rows[0].member_name, "Miriam O'Brien' OR '1'='1");
+});

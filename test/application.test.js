@@ -377,3 +377,125 @@ test('TC-FR-11: sign-in outcomes and denied access are recorded without the emai
   assert.ok(!everything.includes(accounts.jane.email));
   assert.ok(!everything.includes('wrong-wrong'));
 });
+
+// ---------------------------------------------------------------------------
+// Stage 6: dashboards, the ledger and history
+// ---------------------------------------------------------------------------
+
+function findContributionIdFor(memberId) {
+  return getDatabase().prepare('SELECT id FROM contributions WHERE member_id = ?').get(memberId).id;
+}
+
+test('TC-FR-02: each role gets its own dashboard cards', async () => {
+  const memberPage = await (await signInAs(accounts.jane)).get('/dashboard');
+  assert.ok(memberPage.text.includes('My contributions'));
+  assert.ok(!memberPage.text.includes('Record a payment'));
+
+  const treasurerPage = await (await signInAs(accounts.treasurer)).get('/dashboard');
+  assert.ok(treasurerPage.text.includes('Record a payment'));
+  assert.ok(treasurerPage.text.includes('Group contributions'));
+});
+
+test('TC-FR-04: Jane sees only her own contribution and total', async () => {
+  const client = await signInAs(accounts.jane);
+  const page = await client.get('/contributions');
+
+  assert.strictEqual(page.status, 200);
+  assert.ok(page.text.includes('KES 5,000.00'));
+  assert.ok(!page.text.includes('John Mwangi'));
+  assert.ok(!page.text.includes('KES 2,000.00'));
+  assert.ok(!page.text.includes('KES 7,000.00'));
+});
+
+test('TC-FR-04: a member with no contributions sees KES 0.00 and nobody else records', async () => {
+  const client = createClient();
+  await client.submitForm('/register', '/register', NEW_MEMBER);
+  await client.submitForm('/sign-in', '/sign-in', { email: NEW_MEMBER.email, password: NEW_MEMBER.password });
+
+  const page = await client.get('/contributions');
+
+  assert.strictEqual(page.status, 200);
+  assert.ok(page.text.includes('KES 0.00'));
+  assert.ok(!page.text.includes('Jane Kamau'));
+  assert.ok(!page.text.includes('John Mwangi'));
+});
+
+test('TC-FR-05: the treasurer sees every record and the group total', async () => {
+  const client = await signInAs(accounts.treasurer);
+  const page = await client.get('/contributions');
+
+  assert.strictEqual(page.status, 200);
+  assert.ok(page.text.includes('Jane Kamau'));
+  assert.ok(page.text.includes('John Mwangi'));
+  assert.ok(page.text.includes('KES 7,000.00'));
+});
+
+test('TC-SR-01: guests are sent to sign in for the ledger and for history', async () => {
+  const guest = createClient();
+  const historyId = findContributionIdFor(accounts.jane.id);
+
+  assert.strictEqual((await guest.get('/contributions')).status, 302);
+  assert.strictEqual((await guest.get(`/contributions/${historyId}/history`)).status, 302);
+});
+
+test('TC-SR-01: a member gets the same not-found answer for someone else\'s record and for one that does not exist', async () => {
+  const client = await signInAs(accounts.jane);
+  const johnsId = findContributionIdFor(accounts.john.id);
+
+  const unowned = await client.get(`/contributions/${johnsId}/history`);
+  const missing = await client.get('/contributions/99999/history');
+  const nonsense = await client.get('/contributions/abc/history');
+
+  assert.strictEqual(unowned.status, 404);
+  assert.strictEqual(missing.status, 404);
+  assert.strictEqual(nonsense.status, 404);
+  assert.strictEqual(unowned.text, missing.text);
+  assert.ok(!unowned.text.includes('John Mwangi'));
+});
+
+test('TC-FR-09: a member can read their own history and the treasurer can read any', async () => {
+  const janesId = findContributionIdFor(accounts.jane.id);
+
+  const memberPage = await (await signInAs(accounts.jane)).get(`/contributions/${janesId}/history`);
+  assert.strictEqual(memberPage.status, 200);
+  assert.ok(memberPage.text.includes('Recorded'));
+  assert.ok(memberPage.text.includes('Grace Achieng'));
+  assert.ok(memberPage.text.includes('KES 5,000.00'));
+
+  const treasurerPage = await (await signInAs(accounts.treasurer)).get(`/contributions/${janesId}/history`);
+  assert.strictEqual(treasurerPage.status, 200);
+});
+
+test('TC-FR-10: one Read event for a list request and one with the ID for a history request', async () => {
+  const client = await signInAs(accounts.jane);
+  const janesId = findContributionIdFor(accounts.jane.id);
+
+  await client.get('/contributions');
+  await client.get(`/contributions/${janesId}/history`);
+
+  const reads = findAuditEvents('contribution-read', 'success');
+  assert.strictEqual(reads.length, 2);
+  assert.strictEqual(reads[0].target, 'list');
+  assert.strictEqual(reads[0].contribution_id, null);
+  assert.strictEqual(reads[1].target, 'history');
+  assert.strictEqual(reads[1].contribution_id, janesId);
+  assert.strictEqual(reads[1].actor_user_id, accounts.jane.id);
+});
+
+test('TC-FR-11: a request for someone else\'s record is recorded as denied', async () => {
+  const client = await signInAs(accounts.jane);
+  const johnsId = findContributionIdFor(accounts.john.id);
+
+  await client.get(`/contributions/${johnsId}/history`);
+
+  const denied = findAuditEvents('contribution-read', 'denied');
+  assert.strictEqual(denied.length, 1);
+  assert.strictEqual(denied[0].actor_user_id, accounts.jane.id);
+  assert.strictEqual(denied[0].contribution_id, johnsId);
+});
+
+test('TC-SR-09: protected pages are not stored by the browser', async () => {
+  const page = await (await signInAs(accounts.jane)).get('/contributions');
+
+  assert.strictEqual(page.headers.get('cache-control'), 'no-store');
+});
