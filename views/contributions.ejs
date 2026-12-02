@@ -1,0 +1,85 @@
+<%- include('partials/header') %>
+
+<%#
+  Contribution ledger (wireframes 11 and 12). One page serves both roles.
+  Values the route passes in:
+    contributions    the rows this user may see. Each row has id, displayId (for example
+                     CL-0101), memberName, paymentDate, period, methodLabel, amountText,
+                     status ('active' or 'voided') and statusLabel.
+    activeTotalText  the active total already formatted, for example 'KES 3,000.00'.
+    successMessage   optional confirmation after a record, correction or void.
+    activePage       'history', so the sidebar highlights Contribution History.
+
+  The route decides which rows this person is allowed to see (SR-01). This page only
+  displays them. Voided rows stay visible but are left out of the total (FR-05, FR-08).
+%>
+<% const isTreasurer = currentUser.role === 'treasurer'; %>
+
+<div class="page-heading-row">
+  <h1><%= isTreasurer ? 'Group contributions' : 'My contributions' %></h1>
+
+  <% if (isTreasurer) { %>
+    <a class="button-link button-link-primary" href="/contributions/new">Add contribution</a>
+  <% } %>
+</div>
+
+<% if (locals.successMessage) { %>
+  <p class="message message-success" role="status"><%= successMessage %></p>
+<% } %>
+
+<p class="active-total">Active total: <strong><%= activeTotalText %></strong></p>
+
+<% if (contributions.length === 0) { %>
+  <p class="empty-state">
+    <%= isTreasurer ? 'No contributions have been recorded yet.' : 'You have no contributions yet.' %>
+  </p>
+<% } else { %>
+  <div class="table-wrapper">
+    <table class="data-table">
+      <caption class="visually-hidden">
+        <%= isTreasurer ? 'All contributions recorded for the group' : 'Your contributions' %>
+      </caption>
+      <thead>
+        <tr>
+          <% if (isTreasurer) { %><th scope="col">Member</th><% } %>
+          <th scope="col">Record</th>
+          <th scope="col">Payment date</th>
+          <th scope="col">Period</th>
+          <th scope="col">Method</th>
+          <th scope="col">Amount</th>
+          <th scope="col">Status</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const contribution of contributions) { %>
+          <tr>
+            <% if (isTreasurer) { %><td><%= contribution.memberName %></td><% } %>
+            <td><%= contribution.displayId %></td>
+            <td><%= contribution.paymentDate %></td>
+            <td><%= contribution.period %></td>
+            <td><%= contribution.methodLabel %></td>
+            <td><%= contribution.amountText %></td>
+            <td>
+              <%# The status is written as a word, not only shown as a colour (NFR-02). %>
+              <span class="status status-<%= contribution.status %>"><%= contribution.statusLabel %></span>
+            </td>
+            <td>
+              <div class="actions-cell">
+                <a class="button-link" href="/contributions/<%= contribution.id %>/history">View history</a>
+
+                <%# Only the treasurer can change entries, and only active ones (FR-07, FR-08). %>
+                <% if (isTreasurer && contribution.status === 'active') { %>
+                  <a class="button-link" href="/contributions/<%= contribution.id %>/edit">Edit</a>
+                  <a class="button-link button-link-danger" href="/contributions/<%= contribution.id %>/void">Void</a>
+                <% } %>
+              </div>
+            </td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+<% } %>
+
+<%- include('partials/footer') %>

@@ -1,13 +1,26 @@
 <%- include('partials/header') %>
 
+<%#
+  Sign in (wireframe 1). Both roles use this one screen.
+  Values the route passes in:
+    errorMessage    optional. One generic message for unknown email and wrong password (FR-02).
+    successMessage  optional. For example after a password reset.
+    emailValue      optional. The email typed before a failed attempt. The password is never sent back.
+    csrfToken       the session-bound token for this form (SR-08).
+%>
 <section class="form-card">
   <h1>Sign in</h1>
+
+  <% if (locals.successMessage) { %>
+    <p class="message message-success" role="status"><%= successMessage %></p>
+  <% } %>
 
   <% if (locals.errorMessage) { %>
     <p class="message message-error" role="alert"><%= errorMessage %></p>
   <% } %>
 
-  <form method="post" action="/sign-in">
+  <%# novalidate lets the server show its own messages, which is what the tests check. %>
+  <form method="post" action="/sign-in" novalidate>
     <input type="hidden" name="csrfToken" value="<%= locals.csrfToken || '' %>">
 
     <label for="email">Email</label>

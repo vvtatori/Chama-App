@@ -1,9 +1,22 @@
 <%- include('partials/header') %>
 
+<%#
+  Landing dashboard for both roles (wireframes 5 and 6).
+  Values the route passes in:
+    currentUser    fullName, role and roleLabel of the signed-in person.
+    activePage     'dashboard', so the sidebar highlights Home.
+    cards          a list of { title, description, link, buttonLabel }. The route chooses
+                   the cards for the role, so this one template serves both.
+    successMessage optional confirmation message.
+%>
 <section class="welcome-banner">
   <h1>Welcome, <%= currentUser.fullName %></h1>
   <p><%= currentUser.roleLabel %> dashboard</p>
 </section>
+
+<% if (locals.successMessage) { %>
+  <p class="message message-success" role="status"><%= successMessage %></p>
+<% } %>
 
 <section class="card-grid" aria-label="Actions">
   <% for (const card of cards) { %>

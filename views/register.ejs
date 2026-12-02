@@ -1,0 +1,58 @@
+<%- include('partials/header') %>
+
+<%#
+  Member registration (wireframe 2).
+  Values the route passes in:
+    errors     optional object of messages keyed by field: fullName, email, password,
+               passwordConfirmation, and form for a problem not tied to one field.
+    values     optional object with fullName and email, so valid input is kept (NFR-03).
+    csrfToken  the session-bound token for this form (SR-08).
+
+  There is deliberately no role field. The server always creates a Member account,
+  and an unexpected role value in the request is rejected (FR-01, SR-01).
+%>
+<% const errors = locals.errors || {}; %>
+<% const values = locals.values || {}; %>
+
+<section class="form-card">
+  <h1>Create a member account</h1>
+  <p>Register to see your contributions to the group.</p>
+
+  <% if (errors.form) { %>
+    <p class="message message-error" role="alert"><%= errors.form %></p>
+  <% } %>
+
+  <form method="post" action="/register" novalidate>
+    <input type="hidden" name="csrfToken" value="<%= locals.csrfToken || '' %>">
+
+    <%- include('partials/field', {
+      name: 'fullName',
+      label: 'Full name',
+      autocomplete: 'name',
+      value: values.fullName,
+      errorText: errors.fullName
+    }) %>
+
+    <%- include('partials/field', {
+      name: 'email',
+      label: 'Email',
+      type: 'email',
+      autocomplete: 'email',
+      value: values.email,
+      errorText: errors.email
+    }) %>
+
+    <%- include('partials/password-fields', {
+      passwordError: errors.password,
+      confirmationError: errors.passwordConfirmation
+    }) %>
+
+    <button type="submit">Create account</button>
+  </form>
+
+  <p class="form-links">
+    <a href="/sign-in">Already registered? Sign in</a>
+  </p>
+</section>
+
+<%- include('partials/footer') %>

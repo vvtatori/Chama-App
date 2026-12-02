@@ -1,0 +1,30 @@
+<%- include('partials/header') %>
+
+<%#
+  Generic error page, used for 404 and for unexpected failures.
+  Values the route passes in:
+    statusCode  optional, for example 404.
+    heading     optional short title.
+    message     optional plain-language sentence.
+
+  Only a safe, generic message is ever shown here. SQL text, file paths and stack
+  traces must never reach this page (SR-09).
+%>
+<section class="form-card">
+  <% if (locals.statusCode) { %>
+    <p class="error-code">Error <%= statusCode %></p>
+  <% } %>
+
+  <h1><%= locals.heading || 'Something went wrong' %></h1>
+  <p><%= locals.message || 'The request could not be completed. Please try again.' %></p>
+
+  <p class="form-links">
+    <% if (locals.currentUser) { %>
+      <a href="/dashboard">Back to dashboard</a>
+    <% } else { %>
+      <a href="/sign-in">Back to sign in</a>
+    <% } %>
+  </p>
+</section>
+
+<%- include('partials/footer') %>

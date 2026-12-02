@@ -1,0 +1,61 @@
+<%- include('partials/header') %>
+
+<%#
+  Contribution history for one record (wireframe 7).
+  Values the route passes in:
+    contribution  displayId, memberName, status and statusLabel of the record.
+    entries       oldest first. Each entry has actionLabel ('Recorded', 'Corrected' or
+                  'Voided'), occurredAt, changedByName, reason, and changes, a list of
+                  { label, before, after }.
+    activePage    'history'.
+
+  The original entry and every later change stay in the list, so nothing is hidden
+  (FR-09). Reasons and values are printed with the escaping tag because they are
+  typed by users (SR-07).
+%>
+<div class="page-heading-row">
+  <h1>History for <%= contribution.displayId %></h1>
+  <a class="button-link" href="/contributions">Back to contributions</a>
+</div>
+
+<p>
+  Member: <strong><%= contribution.memberName %></strong>.
+  Status: <span class="status status-<%= contribution.status %>"><%= contribution.statusLabel %></span>
+</p>
+
+<ol class="history-list">
+  <% for (const entry of entries) { %>
+    <li class="history-entry">
+      <h2><%= entry.actionLabel %></h2>
+      <p class="history-meta"><%= entry.occurredAt %> by <%= entry.changedByName %></p>
+
+      <% if (entry.reason) { %>
+        <p><strong>Reason:</strong> <%= entry.reason %></p>
+      <% } %>
+
+      <div class="table-wrapper">
+        <table class="data-table">
+          <caption class="visually-hidden">Values changed by this entry</caption>
+          <thead>
+            <tr>
+              <th scope="col">Field</th>
+              <th scope="col">Before</th>
+              <th scope="col">After</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% for (const change of entry.changes) { %>
+              <tr>
+                <td><%= change.label %></td>
+                <td><%= change.before %></td>
+                <td><%= change.after %></td>
+              </tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    </li>
+  <% } %>
+</ol>
+
+<%- include('partials/footer') %>

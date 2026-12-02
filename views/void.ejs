@@ -1,0 +1,59 @@
+<%- include('partials/header') %>
+
+<%#
+  Void confirmation (wireframe 10). Voiding keeps the record and its history, removes it
+  from active totals, and blocks further edits (FR-08).
+  Values the route passes in:
+    contribution  displayId, memberName, paymentDate, period, methodLabel and amountText.
+    version       the record version the page was built from (stale check, NFR-05).
+    formAction    where the form posts to.
+    values        optional object with reason, kept after an error.
+    errors        optional object with reason, and form for a general problem.
+    csrfToken     the session-bound token for this form (SR-08).
+    activePage    'history'.
+  Cancel is a plain link, so cancelling changes nothing.
+%>
+<% const errors = locals.errors || {}; %>
+<% const values = locals.values || {}; %>
+
+<section class="form-card">
+  <h1>Void contribution <%= contribution.displayId %></h1>
+
+  <p class="message message-error" role="note">
+    The record stays in the ledger and its history, but it no longer counts towards any total.
+    A voided entry cannot be edited or voided again.
+  </p>
+
+  <dl class="summary-list">
+    <dt>Member</dt><dd><%= contribution.memberName %></dd>
+    <dt>Amount</dt><dd><%= contribution.amountText %></dd>
+    <dt>Payment date</dt><dd><%= contribution.paymentDate %></dd>
+    <dt>Period</dt><dd><%= contribution.period %></dd>
+    <dt>Method</dt><dd><%= contribution.methodLabel %></dd>
+  </dl>
+
+  <% if (errors.form) { %>
+    <p class="message message-error" role="alert"><%= errors.form %></p>
+  <% } %>
+
+  <form method="post" action="<%= formAction %>" novalidate>
+    <input type="hidden" name="csrfToken" value="<%= locals.csrfToken || '' %>">
+    <input type="hidden" name="version" value="<%= version %>">
+
+    <%- include('partials/field', {
+      name: 'reason',
+      label: 'Reason for voiding',
+      kind: 'textarea',
+      hint: 'Required. Members can read this in the history.',
+      value: values.reason,
+      errorText: errors.reason
+    }) %>
+
+    <div class="button-row">
+      <button type="submit">Confirm void</button>
+      <a href="/contributions">Cancel</a>
+    </div>
+  </form>
+</section>
+
+<%- include('partials/footer') %>

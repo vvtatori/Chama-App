@@ -157,3 +157,85 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .sidebar-links { flex-direction: row; flex-wrap: wrap; }
   .sidebar-sign-out { margin-top: 1rem; }
 }
+
+/* For: shared form, table and message styles */
+
+/* Text that only screen readers need, for example the word "Error:" before a message. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+/* Page headings */
+.main-content h1 { margin-top: 0; color: var(--colour-primary-dark); }
+.page-heading-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.error-code { margin: 0; color: #52606d; font-weight: 600; }
+
+/* A field is a label, an optional hint, the control and an optional error. */
+.field { margin-top: 1rem; }
+.field label, .field-label { display: block; margin: 0; font-weight: 600; }
+.optional-note { font-weight: 400; color: #52606d; }
+.hint { margin: 0.1rem 0 0; font-size: 0.875rem; color: #52606d; }
+.field input, .field select, .field textarea { margin-top: 0.25rem; }
+.field-has-error input, .field-has-error select, .field-has-error textarea {
+  border-color: var(--colour-error-text);
+  border-width: 2px;
+}
+.field-error { margin: 0.25rem 0 0; font-weight: 600; color: var(--colour-error-text); }
+.locked-value { margin: 0.25rem 0 0; padding: 0.6rem; background: var(--colour-background); border-radius: 0.25rem; }
+
+/* Wide forms (add, edit and void) use two columns. Wide fields span both. */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0 1.5rem; }
+.form-grid .field-wide { grid-column: 1 / -1; }
+.button-row { display: flex; align-items: center; gap: 1.25rem; margin-top: 1.5rem; }
+.form-card .button-row button[type="submit"] { width: auto; margin-top: 0; padding: 0.7rem 1.5rem; }
+
+/* More message styles. Each message also says what it is in words (NFR-02). */
+.message-success { color: #1d5a1f; background: #e3f6d8; border: 1px solid #1d5a1f; }
+.message-info { color: #1f3a5f; background: #e6eef8; border: 1px solid #1f3a5f; }
+
+/* Links that look like buttons */
+.button-link {
+  display: inline-block;
+  padding: 0.35rem 0.75rem;
+  color: var(--colour-primary-dark);
+  background: var(--colour-surface);
+  border: 1px solid var(--colour-primary);
+  border-radius: 0.25rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.button-link:hover { background: #e8f3da; }
+.button-link-primary { color: #ffffff; background: var(--colour-primary); }
+.button-link-primary:hover { background: var(--colour-primary-dark); }
+.button-link-danger { color: var(--colour-error-text); border-color: var(--colour-error-text); }
+
+/* Ledger and history tables */
+.active-total { font-size: 1.1rem; }
+.empty-state { padding: 1.5rem; background: var(--colour-surface); border: 1px dashed var(--colour-border); border-radius: 0.5rem; }
+.table-wrapper { overflow-x: auto; }
+.data-table { width: 100%; border-collapse: collapse; background: var(--colour-surface); border: 1px solid var(--colour-border); }
+.data-table th { padding: 0.6rem; text-align: left; background: #e8f3da; }
+.data-table td { padding: 0.6rem; border-top: 1px solid var(--colour-border); }
+.actions-cell { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+/* Status label. The word is always shown, so colour is not the only signal. */
+.status { display: inline-block; padding: 0.1rem 0.6rem; border: 1px solid; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
+.status-active { color: #1d5a1f; background: #e3f6d8; }
+.status-voided { color: var(--colour-error-text); background: var(--colour-error-background); }
+
+/* History entries */
+.history-list { list-style: none; margin: 1.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 1rem; }
+.history-entry { padding: 1rem; background: var(--colour-surface); border: 1px solid var(--colour-border); border-radius: 0.5rem; }
+.history-entry h2 { margin: 0; font-size: 1.1rem; color: var(--colour-primary-dark); }
+.history-meta { margin: 0.1rem 0 0.75rem; color: #52606d; }
+
+/* Summary on the void page */
+.summary-list { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 1rem 0; }
+.summary-list dt { font-weight: 600; }
+.summary-list dd { margin: 0; }

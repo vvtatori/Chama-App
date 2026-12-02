@@ -1,0 +1,72 @@
+<%#
+  Shared form control: a label, optional hint, the control itself and its error message.
+  Every form uses this one file, so labels, hints and errors behave the same everywhere.
+
+  Values the caller passes in:
+    name       (required) the form field name. It is also used for the id.
+    label      (required) the visible label text.
+    kind       'input' (default), 'textarea' or 'select'.
+    type       the input type, for example 'text', 'email', 'date', 'month', 'password'.
+    value      the current value. Valid input is kept after an error so the user does not retype it (NFR-03).
+    hint       short help text shown under the label.
+    errorText  the validation message for this field, if there is one.
+    optional   true if the field may be left empty.
+    wide       true if the field should span the full width of a two-column form.
+    options    for a select: a list of { value, label }.
+    inputmode, autocomplete, placeholder, readOnly: passed straight to the control.
+
+  Values are printed with the escaping tag, which turns characters such as < and & into text (SR-07).
+%>
+<%
+  const fieldKind = locals.kind || 'input';
+  const fieldType = locals.type || 'text';
+  const fieldValue = (locals.value === undefined || locals.value === null) ? '' : locals.value;
+  const hintId = name + '-hint';
+  const errorId = name + '-error';
+
+  /* aria-describedby lists the hint and the error, so a screen reader reads them with the field. */
+  const describedByIds = [];
+  if (locals.hint) { describedByIds.push(hintId); }
+  if (locals.errorText) { describedByIds.push(errorId); }
+  const describedBy = describedByIds.join(' ');
+%>
+<div class="field<%= locals.errorText ? ' field-has-error' : '' %><%= locals.wide ? ' field-wide' : '' %>">
+  <label for="<%= name %>"><%= label %><% if (locals.optional) { %> <span class="optional-note">(optional)</span><% } %></label>
+
+  <% if (locals.hint) { %>
+    <p class="hint" id="<%= hintId %>"><%= hint %></p>
+  <% } %>
+
+  <% if (fieldKind === 'textarea') { %>
+    <textarea id="<%= name %>" name="<%= name %>" rows="3"
+      <% if (!locals.optional) { %>required<% } %>
+      <% if (locals.placeholder) { %>placeholder="<%= placeholder %>"<% } %>
+      <% if (locals.errorText) { %>aria-invalid="true"<% } %>
+      <% if (describedBy) { %>aria-describedby="<%= describedBy %>"<% } %>><%= fieldValue %></textarea>
+
+  <% } else if (fieldKind === 'select') { %>
+    <select id="<%= name %>" name="<%= name %>"
+      <% if (!locals.optional) { %>required<% } %>
+      <% if (locals.errorText) { %>aria-invalid="true"<% } %>
+      <% if (describedBy) { %>aria-describedby="<%= describedBy %>"<% } %>>
+      <% for (const option of locals.options) { %>
+        <option value="<%= option.value %>"<%= String(option.value) === String(fieldValue) ? ' selected' : '' %>><%= option.label %></option>
+      <% } %>
+    </select>
+
+  <% } else { %>
+    <input id="<%= name %>" name="<%= name %>" type="<%= fieldType %>" value="<%= fieldValue %>"
+      <% if (!locals.optional) { %>required<% } %>
+      <% if (locals.inputmode) { %>inputmode="<%= inputmode %>"<% } %>
+      <% if (locals.autocomplete) { %>autocomplete="<%= autocomplete %>"<% } %>
+      <% if (locals.placeholder) { %>placeholder="<%= placeholder %>"<% } %>
+      <% if (locals.readOnly) { %>readonly<% } %>
+      <% if (locals.errorText) { %>aria-invalid="true"<% } %>
+      <% if (describedBy) { %>aria-describedby="<%= describedBy %>"<% } %>>
+  <% } %>
+
+  <% if (locals.errorText) { %>
+    <%# The hidden word "Error:" means the message does not depend on colour alone (NFR-02). %>
+    <p class="field-error" id="<%= errorId %>"><span class="visually-hidden">Error: </span><%= errorText %></p>
+  <% } %>
+</div>

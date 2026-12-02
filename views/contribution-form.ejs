@@ -1,0 +1,148 @@
+<%- include('partials/header') %>
+
+<%#
+  One form for adding and for correcting a contribution (wireframes 8 and 9).
+  Values the route passes in:
+    mode          'add' or 'edit'.
+    formAction    where the form posts to.
+    members       add only: a list of { id, fullName } to choose from.
+    memberName    edit only: the member's name, shown as fixed text.
+    displayId     edit only: the record number, for example CL-0101.
+    version       edit only: the record version the form was built from. It is sent back
+                  so a stale form can be rejected (NFR-05).
+    values        optional object (memberId, amount, paymentDate, period, method,
+                  reference, note, reason) so valid input is kept after an error (NFR-03).
+    errors        optional object keyed by those names, plus form for a general problem.
+    csrfToken     the session-bound token for this form (SR-08).
+    activePage    'add' for a new entry, 'history' for a correction.
+
+  The server checks every value again (SR-05). The browser checks are only a convenience.
+%>
+<%
+  const isEdit = (locals.mode === 'edit');
+  const errors = locals.errors || {};
+  const values = locals.values || {};
+
+  /* These codes must match the CHECK on payment_method in schema.sql. */
+  const methodOptions = [
+    { value: 'cash', label: 'Cash' },
+    { value: 'mobile_money', label: 'Mobile money' },
+    { value: 'bank_transfer', label: 'Bank transfer' }
+  ];
+
+  const memberOptions = [{ value: '', label: 'Choose a member' }].concat(
+    (locals.members || []).map((member) => ({ value: member.id, label: member.fullName }))
+  );
+%>
+
+<section class="form-card">
+  <h1><%= isEdit ? 'Edit contribution ' + displayId : 'Add contribution' %></h1>
+  <p><%= isEdit ? 'Correct an active entry. The original is kept in its history.' : 'Record a payment already received.' %></p>
+
+  <% if (errors.form) { %>
+    <p class="message message-error" role="alert"><%= errors.form %></p>
+  <% } %>
+
+  <form method="post" action="<%= formAction %>" novalidate>
+    <input type="hidden" name="csrfToken" value="<%= locals.csrfToken || '' %>">
+
+    <% if (isEdit) { %>
+      <input type="hidden" name="version" value="<%= version %>">
+    <% } %>
+
+    <div class="form-grid">
+      <% if (isEdit) { %>
+        <%# The member cannot change on a correction (FR-07). A wrong member means void and re-record. %>
+        <div class="field">
+          <p class="field-label">Member</p>
+          <p class="locked-value"><%= memberName %></p>
+          <p class="hint">The member cannot be changed. If the payment belongs to someone else, void this entry and record a new one.</p>
+        </div>
+      <% } else { %>
+        <%- include('partials/field', {
+          name: 'memberId',
+          label: 'Member',
+          kind: 'select',
+          options: memberOptions,
+          value: values.memberId,
+          errorText: errors.memberId
+        }) %>
+      <% } %>
+
+      <%- include('partials/field', {
+        name: 'amount',
+        label: 'Amount (KES)',
+        inputmode: 'decimal',
+        hint: 'For example 1250.50',
+        value: values.amount,
+        errorText: errors.amount
+      }) %>
+
+      <%- include('partials/field', {
+        name: 'paymentDate',
+        label: 'Payment date',
+        type: 'date',
+        hint: 'The day the money was received.',
+        value: values.paymentDate,
+        errorText: errors.paymentDate
+      }) %>
+
+      <%- include('partials/field', {
+        name: 'period',
+        label: 'Contribution period',
+        type: 'month',
+        hint: 'The month this payment counts towards.',
+        value: values.period,
+        errorText: errors.period
+      }) %>
+
+      <%- include('partials/field', {
+        name: 'method',
+        label: 'Payment method',
+        kind: 'select',
+        options: methodOptions,
+        value: values.method,
+        errorText: errors.method
+      }) %>
+
+      <%- include('partials/field', {
+        name: 'reference',
+        label: 'Payment reference',
+        optional: true,
+        placeholder: 'e.g. MM123456789',
+        value: values.reference,
+        errorText: errors.reference
+      }) %>
+
+      <%- include('partials/field', {
+        name: 'note',
+        label: 'Notes',
+        kind: 'textarea',
+        optional: true,
+        wide: true,
+        placeholder: 'e.g. November contribution',
+        value: values.note,
+        errorText: errors.note
+      }) %>
+
+      <% if (isEdit) { %>
+        <%- include('partials/field', {
+          name: 'reason',
+          label: 'Reason for correction',
+          kind: 'textarea',
+          wide: true,
+          hint: 'Required. Members can read this in the history.',
+          value: values.reason,
+          errorText: errors.reason
+        }) %>
+      <% } %>
+    </div>
+
+    <div class="button-row">
+      <button type="submit"><%= isEdit ? 'Save correction' : 'Record payment' %></button>
+      <a href="/contributions">Cancel</a>
+    </div>
+  </form>
+</section>
+
+<%- include('partials/footer') %>
