@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= pageTitle %> | ChamaApp</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+<% if (locals.currentUser) { %>
+  <%
+    const navigationLinks = [
+      { key: 'dashboard', label: 'Dashboard', link: '/dashboard' }
+    ];
+
+    if (currentUser.role === 'treasurer') {
+      navigationLinks.push({ key: 'add', label: 'Add Contribution', link: '/contributions/new' });
+    }
+
+    navigationLinks.push({ key: 'history', label: 'Contribution History', link: '/contributions' });
+  %>
+
+  <div class="app-shell">
+    <nav class="sidebar" aria-label="Main navigation">
+      <p class="sidebar-brand">ChamaApp</p>
+
+      <ul class="sidebar-links">
+        <% for (const navigationLink of navigationLinks) { %>
+          <li>
+            <a href="<%= navigationLink.link %>"
+               class="<%= locals.activePage === navigationLink.key ? 'active' : '' %>"
+               <% if (locals.activePage === navigationLink.key) { %>aria-current="page"<% } %>>
+              <%= navigationLink.label %>
+            </a>
+          </li>
+        <% } %>
+      </ul>
+
+      <form class="sidebar-sign-out" method="post" action="/sign-out">
+        <input type="hidden" name="csrfToken" value="<%= locals.csrfToken || '' %>">
+        <button type="submit">Sign out</button>
+      </form>
+    </nav>
+
+    <div class="content-area">
+      <header class="top-bar">
+        <h2 class="top-bar-title"><%= currentUser.roleLabel %> Dashboard</h2>
+        <span class="signed-in-as"><%= currentUser.fullName %></span>
+      </header>
+
+      <main id="main-content" class="main-content">
+<% } else { %>
+  <div class="signed-out-shell">
+    <p class="signed-out-brand">ChamaApp</p>
+
+    <main id="main-content" class="main-content">
+<% } %>

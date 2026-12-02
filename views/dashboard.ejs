@@ -1,0 +1,17 @@
+<%- include('partials/header') %>
+
+<section class="welcome-banner">
+  <h1>Welcome, <%= currentUser.fullName %></h1>
+  <p><%= currentUser.roleLabel %> dashboard</p>
+</section>
+
+<section class="card-grid" aria-label="Actions">
+  <% for (const card of cards) { %>
+    <a class="card" href="<%= card.link %>">
+      <h2><%= card.title %></h2>
+      <p><%= card.description %></p>
+    </a>
+  <% } %>
+</section>
+
+<%- include('partials/footer') %>

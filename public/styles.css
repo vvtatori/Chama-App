@@ -1,0 +1,159 @@
+:root {
+  --colour-text: #1f2933;
+  --colour-background: #f4f6f8;
+  --colour-surface: #ffffff;
+  --colour-primary: #1b6b4a;
+  --colour-primary-dark: #124a33;
+  --colour-border: #cbd2d9;
+  --colour-error-background: #fdecea;
+  --colour-error-text: #8a1c14;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--colour-text);
+  background: var(--colour-background);
+  line-height: 1.5;
+}
+
+/* Keyboard focus must always be visible (NFR-02). */
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 3px solid #f0b429;
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -999px;
+  top: 0;
+  background: var(--colour-surface);
+  padding: 0.5rem 1rem;
+}
+.skip-link:focus { left: 0; z-index: 10; }
+
+/* Signed-in pages: dark green sidebar on the left, content on the right (wireframes 5 to 12). */
+.app-shell { display: flex; min-height: 100vh; }
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  width: 15rem;
+  padding: 1.5rem 1rem;
+  color: #ffffff;
+  background: var(--colour-primary-dark);
+}
+.sidebar-brand { margin: 0 0 2rem; font-size: 1.4rem; font-weight: 700; font-family: Georgia, serif; }
+.sidebar-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.sidebar-links a {
+  display: block;
+  padding: 0.6rem 0.75rem;
+  color: #ffffff;
+  text-decoration: none;
+  border-radius: 0.4rem;
+}
+.sidebar-links a:hover { background: rgba(255, 255, 255, 0.12); }
+/* The current page is shown with a fill and aria-current, not by colour alone (NFR-02). */
+.sidebar-links a.active { color: var(--colour-primary-dark); background: #a8d65c; font-weight: 700; }
+.sidebar-sign-out { margin-top: auto; }
+.sidebar-sign-out button {
+  color: #ffffff;
+  font: inherit;
+  background: none;
+  border: none;
+  padding: 0.6rem 0.75rem;
+  cursor: pointer;
+}
+.sidebar-sign-out button:hover { text-decoration: underline; }
+
+.content-area { flex: 1; min-width: 0; }
+.top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.75rem 1.5rem;
+  background: var(--colour-surface);
+  border-bottom: 1px solid var(--colour-border);
+}
+.top-bar-title { margin: 0; font-size: 1.4rem; color: var(--colour-primary-dark); }
+
+/* Signed-out pages: no sidebar, content centred. */
+.signed-out-shell { max-width: 30rem; margin: 0 auto; padding: 2rem 1rem; }
+.signed-out-brand { text-align: center; font-size: 1.6rem; font-weight: 700; font-family: Georgia, serif; color: var(--colour-primary-dark); }
+
+.main-content { padding: 1.5rem; max-width: 60rem; }
+
+.welcome-banner {
+  padding: 2rem 1.5rem;
+  border-radius: 0.5rem;
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--colour-primary-dark), var(--colour-primary));
+}
+.welcome-banner h1 { margin: 0 0 0.25rem; }
+.welcome-banner p { margin: 0; }
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+.card {
+  display: block;
+  padding: 1.25rem;
+  background: var(--colour-surface);
+  border: 1px solid var(--colour-border);
+  border-radius: 0.5rem;
+  color: inherit;
+  text-decoration: none;
+}
+.card:hover { border-color: var(--colour-primary); }
+.card h2 { margin-top: 0; font-size: 1.1rem; color: var(--colour-primary-dark); }
+
+.form-card {
+  margin: 1rem auto;
+  padding: 1.5rem;
+  background: var(--colour-surface);
+  border: 1px solid var(--colour-border);
+  border-radius: 0.5rem;
+}
+.form-card label { display: block; margin-top: 1rem; font-weight: 600; }
+.form-card input, .form-card select, .form-card textarea {
+  width: 100%;
+  padding: 0.6rem;
+  margin-top: 0.25rem;
+  border: 1px solid var(--colour-border);
+  border-radius: 0.25rem;
+  font: inherit;
+}
+.form-card button[type="submit"] {
+  margin-top: 1.5rem;
+  width: 100%;
+  padding: 0.7rem;
+  color: #ffffff;
+  background: var(--colour-primary);
+  border: none;
+  border-radius: 0.25rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.form-card button[type="submit"]:hover { background: var(--colour-primary-dark); }
+.form-links { display: flex; justify-content: space-between; margin-top: 1rem; }
+
+/* Messages use text as well as colour, so they make sense without colour (NFR-02). */
+.message { padding: 0.75rem; border-radius: 0.25rem; }
+.message-error {
+  color: var(--colour-error-text);
+  background: var(--colour-error-background);
+  border: 1px solid var(--colour-error-text);
+}
+
+@media (max-width: 40rem) {
+  .app-shell { flex-direction: column; }
+  .sidebar { width: auto; }
+  .sidebar-links { flex-direction: row; flex-wrap: wrap; }
+  .sidebar-sign-out { margin-top: 1rem; }
+}
