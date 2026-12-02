@@ -499,3 +499,236 @@ test('TC-SR-09: protected pages are not stored by the browser', async () => {
 
   assert.strictEqual(page.headers.get('cache-control'), 'no-store');
 });
+
+// ---------------------------------------------------------------------------
+// Stage 7: the treasurer adds, corrects and voids
+// ---------------------------------------------------------------------------
+
+function addFormFields(memberId, overrides = {}) {
+  return { memberId: String(memberId), amount: '1,250.50', paymentDate: '2026-12-01', period: '2026-11', method: 'mobile_money', reference: 'MM1', note: 'Test', ...overrides };
+}
+
+function readVersion(contributionId) {
+  return getDatabase().prepare('SELECT version FROM contributions WHERE id = ?').get(contributionId).version;
+}
+
+test('TC-FR-06: the treasurer records a payment and sees the notice and the new total', async () => {
+  const client = await signInAs(accounts.treasurer);
+  const eventsBefore = findAuditEvents('contribution-create', 'success').length; // the seed wrote two already
+  const response = await client.submitForm('/contributions/new', '/contributions', addFormFields(accounts.jane.id));
+
+  assert.strictEqual(response.status, 303);
+  assert.strictEqual(response.location, '/contributions?notice=recorded');
+  assert.strictEqual(countRows('contributions'), 3);
+
+  const page = await client.get(response.location);
+  assert.ok(page.text.includes('The payment was recorded.'));
+  assert.ok(page.text.includes('KES 8,250.50'));
+  assert.strictEqual(findAuditEvents('contribution-create', 'success').length, eventsBefore + 1);
+});
+
+test('TC-SR-05: bad input is rejected, nothing is saved and the typed values come back', async () => {
+  const client = await signInAs(accounts.treasurer);
+  const fields = addFormFields(accounts.jane.id, { amount: '-5', paymentDate: '2026-02-30', method: 'cheque', note: 'x'.repeat(501) });
+  const response = await client.submitForm('/contributions/new', '/contributions', fields);
+
+  assert.strictEqual(response.status, 422);
+  assert.strictEqual(countRows('contributions'), 2);
+  assert.ok(response.text.includes('Enter an amount'));
+  assert.ok(response.text.includes('Enter a valid payment date.'));
+  assert.ok(response.text.includes('Choose a payment method.'));
+  assert.strictEqual(findAuditEvents('contribution-create', 'rejected').length, 1);
+});
+
+test('TC-SR-05: amounts with fractions of a cent or letters are refused', async () => {
+  const client = await signInAs(accounts.treasurer);
+
+  for (const amount of ['10.999', '1e3', 'abc', '', '0', '1000000.01']) {
+    const response = await client.submitForm('/contributions/new', '/contributions', addFormFields(accounts.jane.id, { amount }));
+    assert.strictEqual(response.status, 422, `amount "${amount}" should be refused`);
+  }
+
+  assert.strictEqual(countRows('contributions'), 2);
+});
+
+test('TC-SR-05: a missing, unknown or treasurer member is refused', async () => {
+  const client = await signInAs(accounts.treasurer);
+
+  const missing = await client.submitForm('/contributions/new', '/contributions', addFormFields('', {}));
+  const unknown = await client.submitForm('/contributions/new', '/contributions', addFormFields(99999));
+  const treasurerAsMember = await client.submitForm('/contributions/new', '/contributions', addFormFields(accounts.treasurer.id));
+
+  assert.strictEqual(missing.status, 422);
+  assert.strictEqual(unknown.status, 404);
+  assert.strictEqual(treasurerAsMember.status, 404);
+  assert.strictEqual(countRows('contributions'), 2);
+});
+
+test('TC-SR-05: a field the form never sends is rejected', async () => {
+  const client = await signInAs(accounts.treasurer);
+  const fields = addFormFields(accounts.jane.id, { status: 'voided', recorded_by: '1' });
+  const response = await client.submitForm('/contributions/new', '/contributions', fields);
+
+  assert.strictEqual(response.status, 400);
+  assert.strictEqual(countRows('contributions'), 2);
+});
+
+test('TC-SR-01: a member gets 403 on every treasurer page and action, and nothing changes', async () => {
+  const client = await signInAs(accounts.jane);
+  const csrfToken = await client.getCsrfToken('/dashboard');
+  const janesId = getDatabase().prepare('SELECT id FROM contributions WHERE member_id = ?').get(accounts.jane.id).id;
+
+  assert.strictEqual((await client.get('/contributions/new')).status, 403);
+  assert.strictEqual((await client.get(`/contributions/${janesId}/edit`)).status, 403);
+  assert.strictEqual((await client.get(`/contributions/${janesId}/void`)).status, 403);
+  assert.strictEqual((await client.post('/contributions', { csrfToken, ...addFormFields(accounts.jane.id) })).status, 403);
+  assert.strictEqual((await client.post(`/contributions/${janesId}/edit`, { csrfToken, ...addFormFields(accounts.jane.id), version: '1', reason: 'x' })).status, 403);
+  assert.strictEqual((await client.post(`/contributions/${janesId}/void`, { csrfToken, version: '1', reason: 'x' })).status, 403);
+
+  assert.strictEqual(countRows('contributions'), 2);
+  assert.strictEqual(getDatabase().prepare('SELECT status FROM contributions WHERE id = ?').get(janesId).status, 'active');
+  assert.ok(findAuditEvents('access', 'denied').length >= 6);
+});
+
+test('TC-SR-01: guests are sent to sign in for treasurer pages', async () => {
+  const guest = createClient();
+
+  assert.strictEqual((await guest.get('/contributions/new')).status, 302);
+
+  // A guest has a CSRF token too (from the sign-in page), so the request gets as far as the sign-in check.
+  const csrfToken = await guest.getCsrfToken('/sign-in');
+  assert.strictEqual((await guest.post('/contributions/1/void', { csrfToken, reason: 'x', version: '1' })).status, 303);
+  assert.strictEqual(getDatabase().prepare('SELECT status FROM contributions WHERE id = 1').get().status, 'active');
+});
+
+test('TC-SR-08: a treasurer request without a CSRF token is refused', async () => {
+  const client = await signInAs(accounts.treasurer);
+  const response = await client.post('/contributions', addFormFields(accounts.jane.id));
+
+  assert.strictEqual(response.status, 403);
+  assert.strictEqual(countRows('contributions'), 2);
+});
+
+test('TC-FR-07: the treasurer corrects an entry and the history shows both versions', async () => {
+  const client = await signInAs(accounts.treasurer);
+  const fields = { amount: '4,500.00', paymentDate: '2026-11-25', period: '2026-11', method: 'bank_transfer', reference: 'BT9', note: 'fixed', reason: 'Wrong amount entered', version: '1' };
+  const response = await client.submitForm('/contributions/1/edit', '/contributions/1/edit', fields);
+
+  assert.strictEqual(response.status, 303);
+  assert.strictEqual(response.location, '/contributions?notice=corrected');
+
+  const history = await client.get('/contributions/1/history');
+  assert.ok(history.text.includes('Corrected'));
+  assert.ok(history.text.includes('Wrong amount entered'));
+  assert.ok(history.text.includes('KES 5,000.00'));
+  assert.ok(history.text.includes('KES 4,500.00'));
+});
+
+test('TC-FR-07: a correction needs a reason', async () => {
+  const client = await signInAs(accounts.treasurer);
+  const fields = { amount: '4,500.00', paymentDate: '2026-11-25', period: '2026-11', method: 'cash', reference: '', note: '', reason: '   ', version: '1' };
+  const response = await client.submitForm('/contributions/1/edit', '/contributions/1/edit', fields);
+
+  assert.strictEqual(response.status, 422);
+  assert.ok(response.text.includes('Enter a reason for the correction.'));
+  assert.strictEqual(getDatabase().prepare('SELECT amount_minor FROM contributions WHERE id = 1').get().amount_minor, 500000);
+});
+
+test('TC-FR-07: the member cannot be changed through the edit form', async () => {
+  const client = await signInAs(accounts.treasurer);
+  const fields = { memberId: String(accounts.john.id), amount: '4,500.00', paymentDate: '2026-11-25', period: '2026-11', method: 'cash', reference: '', note: '', reason: 'Switch member', version: '1' };
+  const response = await client.submitForm('/contributions/1/edit', '/contributions/1/edit', fields);
+
+  assert.strictEqual(response.status, 400);
+  assert.strictEqual(getDatabase().prepare('SELECT member_id FROM contributions WHERE id = 1').get().member_id, accounts.jane.id);
+});
+
+test('NFR-05: an edit from a stale form is refused with 409 and the typed values are kept', async () => {
+  const client = await signInAs(accounts.treasurer);
+  const first = { amount: '4,500.00', paymentDate: '2026-11-25', period: '2026-11', method: 'cash', reference: '', note: '', reason: 'First', version: '1' };
+  await client.submitForm('/contributions/1/edit', '/contributions/1/edit', first);
+
+  const second = await client.submitForm('/contributions/1/edit', '/contributions/1/edit', { ...first, amount: '9,999.00', reason: 'Second', version: '1' });
+
+  assert.strictEqual(second.status, 409);
+  assert.ok(second.text.includes('changed by someone else'));
+  assert.strictEqual(getDatabase().prepare('SELECT amount_minor FROM contributions WHERE id = 1').get().amount_minor, 450000);
+});
+
+test('NFR-05: a version that is not a number is treated as stale', async () => {
+  const client = await signInAs(accounts.treasurer);
+  const fields = { amount: '4,500.00', paymentDate: '2026-11-25', period: '2026-11', method: 'cash', reference: '', note: '', reason: 'x', version: 'abc' };
+  const response = await client.submitForm('/contributions/1/edit', '/contributions/1/edit', fields);
+
+  assert.strictEqual(response.status, 409);
+});
+
+test('TC-FR-08: voiding removes the entry from the total and the Edit and Void links disappear', async () => {
+  const client = await signInAs(accounts.treasurer);
+  const response = await client.submitForm('/contributions/1/void', '/contributions/1/void', { reason: 'Paid twice by mistake', version: '1' });
+
+  assert.strictEqual(response.status, 303);
+  assert.strictEqual(response.location, '/contributions?notice=voided');
+
+  const page = await client.get('/contributions');
+  assert.ok(page.text.includes('KES 2,000.00'));
+  assert.ok(!page.text.includes('/contributions/1/edit'));
+  assert.ok(!page.text.includes('/contributions/1/void'));
+  assert.strictEqual(findAuditEvents('contribution-void', 'success').length, 1);
+});
+
+test('TC-FR-08: a voided entry cannot be edited or voided again, and its pages say so', async () => {
+  const client = await signInAs(accounts.treasurer);
+  await client.submitForm('/contributions/1/void', '/contributions/1/void', { reason: 'Paid twice', version: '1' });
+
+  assert.strictEqual((await client.get('/contributions/1/edit')).status, 409);
+  assert.strictEqual((await client.get('/contributions/1/void')).status, 409);
+
+  const again = await client.submitForm('/contributions/2/void', '/contributions/1/void', { reason: 'Again', version: '2' });
+  assert.strictEqual(again.status, 409);
+});
+
+test('TC-FR-08: a void needs a reason', async () => {
+  const client = await signInAs(accounts.treasurer);
+  const response = await client.submitForm('/contributions/1/void', '/contributions/1/void', { reason: '', version: '1' });
+
+  assert.strictEqual(response.status, 422);
+  assert.ok(response.text.includes('Enter a reason for voiding this entry.'));
+  assert.strictEqual(getDatabase().prepare('SELECT status FROM contributions WHERE id = 1').get().status, 'active');
+});
+
+test('a member can read why their entry was voided in its history', async () => {
+  const treasurerClient = await signInAs(accounts.treasurer);
+  await treasurerClient.submitForm('/contributions/1/void', '/contributions/1/void', { reason: 'Paid twice by mistake', version: '1' });
+
+  const history = await (await signInAs(accounts.jane)).get('/contributions/1/history');
+
+  assert.strictEqual(history.status, 200);
+  assert.ok(history.text.includes('Voided'));
+  assert.ok(history.text.includes('Paid twice by mistake'));
+});
+
+test('unknown edit and void addresses give 404', async () => {
+  const client = await signInAs(accounts.treasurer);
+
+  assert.strictEqual((await client.get('/contributions/99999/edit')).status, 404);
+  assert.strictEqual((await client.get('/contributions/abc/void')).status, 404);
+});
+
+test('NFR-04: if the audit write fails during an add, the payment is not saved', async () => {
+  const client = await signInAs(accounts.treasurer);
+  const csrfToken = await client.getCsrfToken('/contributions/new');
+  const originalWriter = auditLog.writeAuditEvent;
+  auditLog.writeAuditEvent = () => { throw new Error('forced audit failure'); };
+
+  let response;
+  try {
+    response = await client.post('/contributions', { csrfToken, ...addFormFields(accounts.jane.id) });
+  } finally {
+    auditLog.writeAuditEvent = originalWriter;
+  }
+
+  assert.strictEqual(response.status, 500);
+  assert.ok(!response.text.includes('forced audit failure'));
+  assert.strictEqual(countRows('contributions'), 2);
+});

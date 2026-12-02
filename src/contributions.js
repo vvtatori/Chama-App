@@ -169,11 +169,145 @@ function listMembers() {
   return getDatabase().prepare("SELECT id, full_name FROM users WHERE role = 'member' ORDER BY full_name").all();
 }
 
+// ---------------------------------------------------------------------------
+// Correcting and voiding a contribution (Stage 7)
+// ---------------------------------------------------------------------------
+
+// Finds the contribution and checks the two rules every change must pass:
+// it must still be active (a voided entry is frozen, FR-08), and the version the form
+// was built from must still be the current one, so nobody overwrites a newer change (NFR-05).
+function loadForChange(database, contributionId, expectedVersion) {
+  const row = database.prepare('SELECT * FROM contributions WHERE id = ?').get(contributionId);
+
+  if (!row) {
+    throw new RuleError('not-found', 'That contribution does not exist.');
+  }
+
+  if (row.status === 'voided') {
+    throw new RuleError('voided', 'A voided contribution cannot be changed.');
+  }
+
+  if (row.version !== expectedVersion) {
+    throw new RuleError('stale-version', 'This entry was changed by someone else. Reload the page and try again.');
+  }
+
+  return row;
+}
+
+// Writes the new history entry. The new snapshot is read back from the table, so the
+// history shows exactly what was saved.
+function insertHistoryEntry(database, actorUserId, action, reason, previousRow) {
+  const newRow = database.prepare('SELECT * FROM contributions WHERE id = ?').get(previousRow.id);
+
+  database
+    .prepare(
+      `INSERT INTO contribution_history (contribution_id, action, changed_by, reason, previous_snapshot, new_snapshot)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      previousRow.id,
+      action,
+      actorUserId,
+      reason,
+      JSON.stringify(buildSnapshot(previousRow)),
+      JSON.stringify(buildSnapshot(newRow))
+    );
+}
+
+// Changes the details of an active contribution. The member cannot be changed (FR-07).
+// The change, its history entry and its audit event are saved together or not at all.
+function correctContribution(actorUserId, contributionId, expectedVersion, data, reason) {
+  return runInTransaction(() => {
+    const database = getDatabase();
+
+    requireTreasurer(database, actorUserId);
+
+    const oldRow = loadForChange(database, contributionId, expectedVersion);
+    const cleanReason = reason.trim();
+
+    const nothingChanged =
+      oldRow.amount_minor === data.amountMinor &&
+      oldRow.payment_date === data.paymentDate &&
+      oldRow.contribution_period === data.period &&
+      oldRow.payment_method === data.method &&
+      oldRow.reference === data.reference &&
+      oldRow.note === data.note;
+
+    if (nothingChanged) {
+      throw new RuleError('no-change', 'Nothing was changed. Edit at least one field before saving.');
+    }
+
+    // The WHERE version = ? is a second guard: if another change slipped in, nothing is updated.
+    const updateResult = database
+      .prepare(
+        `UPDATE contributions
+         SET amount_minor = ?, payment_date = ?, contribution_period = ?, payment_method = ?,
+             reference = ?, note = ?, version = version + 1,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ? AND version = ? AND status = 'active'`
+      )
+      .run(data.amountMinor, data.paymentDate, data.period, data.method, data.reference, data.note, contributionId, expectedVersion);
+
+    if (updateResult.changes !== 1) {
+      throw new RuleError('stale-version', 'This entry was changed by someone else. Reload the page and try again.');
+    }
+
+    insertHistoryEntry(database, actorUserId, 'correct', cleanReason, oldRow);
+
+    auditLog.writeAuditEvent({
+      action: 'contribution-update',
+      outcome: 'success',
+      actorUserId,
+      affectedUserId: oldRow.member_id,
+      contributionId,
+      target: 'contribution'
+    });
+  });
+}
+
+// Marks a contribution as voided. The row and its history stay, but it no longer counts
+// towards any total, and it cannot be edited or voided again (FR-08).
+function voidContribution(actorUserId, contributionId, expectedVersion, reason) {
+  return runInTransaction(() => {
+    const database = getDatabase();
+
+    requireTreasurer(database, actorUserId);
+
+    const oldRow = loadForChange(database, contributionId, expectedVersion);
+
+    const updateResult = database
+      .prepare(
+        `UPDATE contributions
+         SET status = 'voided', version = version + 1,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ? AND version = ? AND status = 'active'`
+      )
+      .run(contributionId, expectedVersion);
+
+    if (updateResult.changes !== 1) {
+      throw new RuleError('stale-version', 'This entry was changed by someone else. Reload the page and try again.');
+    }
+
+    insertHistoryEntry(database, actorUserId, 'void', reason.trim(), oldRow);
+
+    auditLog.writeAuditEvent({
+      action: 'contribution-void',
+      outcome: 'success',
+      actorUserId,
+      affectedUserId: oldRow.member_id,
+      contributionId,
+      target: 'contribution'
+    });
+  });
+}
+
 module.exports = {
   buildSnapshot,
   requireTreasurer,
   insertContribution,
   createContribution,
+  correctContribution,
+  voidContribution,
   findContribution,
   listContributions,
   sumActiveContributions,

@@ -5,6 +5,7 @@ const { loadSession, verifyCsrfToken } = require('./session');
 const { renderErrorPage } = require('./errors');
 const accountRoutes = require('./routes/accounts');
 const ledgerRoutes = require('./routes/ledger');
+const treasurerRoutes = require('./routes/treasurer');
 
 const app = express();
 
@@ -52,6 +53,7 @@ app.use(verifyCsrfToken);
 app.use(accountRoutes);
 
 app.use(ledgerRoutes);
+app.use(treasurerRoutes);
 
 // Nothing matched: show the shared page for "not found".
 app.use((request, response) => {

@@ -235,3 +235,113 @@ test('a search for the apostrophe in a name is safe (bound parameters, SR-06)', 
   assert.strictEqual(rows.length, 1);
   assert.strictEqual(rows[0].member_name, "Miriam O'Brien' OR '1'='1");
 });
+
+// ---------------------------------------------------------------------------
+// Stage 7: correcting and voiding
+// ---------------------------------------------------------------------------
+
+function newData(overrides = {}) {
+  return { amountMinor: 450000, paymentDate: '2026-11-25', period: '2026-11', method: 'bank_transfer', reference: 'BT9', note: 'fixed', ...overrides };
+}
+
+function readContribution(contributionId) {
+  return getDatabase().prepare('SELECT * FROM contributions WHERE id = ?').get(contributionId);
+}
+
+test('TC-FR-07: a correction changes the row, raises the version and keeps the old values in history', () => {
+  const before = readContribution(1);
+
+  contributions.correctContribution(accounts.treasurer.id, 1, before.version, newData(), 'Wrong amount entered');
+
+  const after = readContribution(1);
+  assert.strictEqual(after.amount_minor, 450000);
+  assert.strictEqual(after.version, before.version + 1);
+  assert.strictEqual(after.member_id, before.member_id);
+
+  const history = contributions.listHistory(1);
+  assert.strictEqual(history.length, 2);
+  assert.strictEqual(history[1].action, 'correct');
+  assert.strictEqual(history[1].reason, 'Wrong amount entered');
+  assert.strictEqual(JSON.parse(history[1].previous_snapshot).amountMinor, before.amount_minor);
+  assert.strictEqual(JSON.parse(history[1].new_snapshot).amountMinor, 450000);
+});
+
+test('TC-FR-07: a correction is written to the audit log', () => {
+  contributions.correctContribution(accounts.treasurer.id, 1, 1, newData(), 'Wrong amount entered');
+
+  const events = getDatabase().prepare("SELECT * FROM audit_events WHERE action = 'contribution-update'").all();
+  assert.strictEqual(events.length, 1);
+  assert.strictEqual(events[0].outcome, 'success');
+  assert.strictEqual(events[0].contribution_id, 1);
+  assert.strictEqual(events[0].actor_user_id, accounts.treasurer.id);
+});
+
+test('TC-FR-07: a correction without a change is refused', () => {
+  const row = readContribution(1);
+  const sameData = {
+    amountMinor: row.amount_minor, paymentDate: row.payment_date, period: row.contribution_period,
+    method: row.payment_method, reference: row.reference, note: row.note
+  };
+
+  assert.throws(() => contributions.correctContribution(accounts.treasurer.id, 1, row.version, sameData, 'No real change'), { code: 'no-change' });
+  assert.strictEqual(contributions.listHistory(1).length, 1);
+});
+
+test('NFR-05: a correction made from an out-of-date form is refused', () => {
+  contributions.correctContribution(accounts.treasurer.id, 1, 1, newData(), 'First fix');
+
+  assert.throws(
+    () => contributions.correctContribution(accounts.treasurer.id, 1, 1, newData({ amountMinor: 999900 }), 'Second fix from an old form'),
+    { code: 'stale-version' }
+  );
+  assert.strictEqual(readContribution(1).amount_minor, 450000);
+});
+
+test('TC-FR-08: voiding keeps the row, removes it from the total and records history', () => {
+  contributions.voidContribution(accounts.treasurer.id, 1, 1, 'Paid twice by mistake');
+
+  assert.strictEqual(readContribution(1).status, 'voided');
+  assert.strictEqual(contributions.sumActiveContributions(null), 200000);
+  assert.strictEqual(contributions.sumActiveContributions(accounts.jane.id), 0);
+
+  const history = contributions.listHistory(1);
+  assert.strictEqual(history[1].action, 'void');
+  assert.strictEqual(history[1].reason, 'Paid twice by mistake');
+});
+
+test('TC-FR-08: a voided contribution cannot be corrected or voided again', () => {
+  contributions.voidContribution(accounts.treasurer.id, 1, 1, 'Paid twice by mistake');
+  const version = readContribution(1).version;
+
+  assert.throws(() => contributions.correctContribution(accounts.treasurer.id, 1, version, newData(), 'Trying anyway'), { code: 'voided' });
+  assert.throws(() => contributions.voidContribution(accounts.treasurer.id, 1, version, 'Again'), { code: 'voided' });
+});
+
+test('TC-SR-01: a member cannot correct or void, even by calling the ledger directly', () => {
+  assert.throws(() => contributions.correctContribution(accounts.jane.id, 1, 1, newData(), 'Sneaky'), { code: 'not-treasurer' });
+  assert.throws(() => contributions.voidContribution(accounts.jane.id, 1, 1, 'Sneaky'), { code: 'not-treasurer' });
+  assert.strictEqual(readContribution(1).amount_minor, 500000);
+});
+
+test('an unknown contribution gives not-found', () => {
+  assert.throws(() => contributions.voidContribution(accounts.treasurer.id, 9999, 1, 'Nothing here'), { code: 'not-found' });
+});
+
+test('NFR-04: if the audit event fails, a correction is rolled back completely', () => {
+  withBrokenAuditWriter(() => {
+    assert.throws(() => contributions.correctContribution(accounts.treasurer.id, 1, 1, newData(), 'Should not stick'), /forced audit failure/);
+  });
+
+  assert.strictEqual(readContribution(1).amount_minor, 500000);
+  assert.strictEqual(readContribution(1).version, 1);
+  assert.strictEqual(contributions.listHistory(1).length, 1);
+});
+
+test('NFR-04: if the audit event fails, a void is rolled back completely', () => {
+  withBrokenAuditWriter(() => {
+    assert.throws(() => contributions.voidContribution(accounts.treasurer.id, 1, 1, 'Should not stick'), /forced audit failure/);
+  });
+
+  assert.strictEqual(readContribution(1).status, 'active');
+  assert.strictEqual(contributions.listHistory(1).length, 1);
+});
