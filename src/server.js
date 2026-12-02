@@ -1,12 +1,16 @@
 const app = require('./app');
+const { openDatabase } = require('./db/database');
 
-const host = '127.0.0.1';
-const port = Number(process.env.PORT ?? '3000');
+const port = Number.parseInt(process.env.PORT || '3000', 10);
+const databasePath = process.env.DB_PATH || './data/chamaledger.db';
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
-  throw new Error('PORT must be an integer between 1 and 65535.');
+  console.error('PORT must be a whole number from 1 to 65535.');
+  process.exit(1);
 }
 
-app.listen(port, host, () => {
-  console.log(`ChamaLedger listening on http://${host}:${port}`);
+openDatabase(databasePath);
+
+app.listen(port, '127.0.0.1', () => {
+  console.log(`ChamaLedger listening on http://127.0.0.1:${port}`);
 });
