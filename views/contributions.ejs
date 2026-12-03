@@ -32,6 +32,9 @@
 
 <p class="active-total">Active total: <strong><%= activeTotalText %></strong></p>
 
+<%# WEAKNESS 8 (DOM-based XSS): public/ledger.js fills this banner from the address bar. %>
+<p id="record-banner" class="message message-success" role="status" hidden></p>
+
 <% if (contributions.length === 0) { %>
   <p class="empty-state">
     <%= isTreasurer ? 'No contributions have been recorded yet.' : 'You have no contributions yet.' %>
@@ -84,5 +87,8 @@
     </table>
   </div>
 <% } %>
+
+<%# Loads the "jump to a record" script (weakness 8). The secure version has no script. %>
+<script src="/ledger.js" defer></script>
 
 <%- include('partials/footer') %>
