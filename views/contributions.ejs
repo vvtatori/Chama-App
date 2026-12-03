@@ -60,7 +60,9 @@
       <tbody>
         <% for (const contribution of contributions) { %>
           <tr>
-            <% if (isTreasurer) { %><td><%= contribution.memberName %></td><% } %>
+            <%# WEAKNESS 9 (stored XSS): the member name is printed as raw HTML. A member chooses their own
+                name when they register, so they can hide a script in it. See history.ejs too. %>
+            <% if (isTreasurer) { %><td><%- contribution.memberName %></td><% } %>
             <td><%= contribution.displayId %></td>
             <td><%= contribution.paymentDate %></td>
             <td><%= contribution.period %></td>

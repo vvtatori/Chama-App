@@ -19,18 +19,21 @@
 </div>
 
 <p>
-  Member: <strong><%= contribution.memberName %></strong>.
+  Member: <strong><%- contribution.memberName %></strong>.
   Status: <span class="status status-<%= contribution.status %>"><%= contribution.statusLabel %></span>
 </p>
 
+<%# WEAKNESS 9 (stored XSS): on this page the member name, the name of the person who made a
+    change, the reason and the before and after values are all printed as raw HTML. The secure
+    version prints every one of them with the escaping tag. %>
 <ol class="history-list">
   <% for (const entry of entries) { %>
     <li class="history-entry">
       <h2><%= entry.actionLabel %></h2>
-      <p class="history-meta"><%= entry.occurredAt %> by <%= entry.changedByName %></p>
+      <p class="history-meta"><%= entry.occurredAt %> by <%- entry.changedByName %></p>
 
       <% if (entry.reason) { %>
-        <p><strong>Reason:</strong> <%= entry.reason %></p>
+        <p><strong>Reason:</strong> <%- entry.reason %></p>
       <% } %>
 
       <div class="table-wrapper">
@@ -47,8 +50,8 @@
             <% for (const change of entry.changes) { %>
               <tr>
                 <td><%= change.label %></td>
-                <td><%= change.before %></td>
-                <td><%= change.after %></td>
+                <td><%- change.before %></td>
+                <td><%- change.after %></td>
               </tr>
             <% } %>
           </tbody>
