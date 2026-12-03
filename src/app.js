@@ -9,22 +9,26 @@ const treasurerRoutes = require('./routes/treasurer');
 
 const app = express();
 
-// Do not tell the world which framework we use.
-app.disable('x-powered-by');
+// !! DELIBERATE WEAKNESS 5 of 9: the framework announces itself !!
+// OWASP Top 10 (2021): A05 Security Misconfiguration. CWE-200. Express sends an
+// "X-Powered-By: Express" header by default. The secure version switches it off so a scanner
+// learns less about what to attack. Here we leave the default on.
 
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, '..', 'views'));
 
-// Security headers for every response (SR-09). The policy only lets the page load its own
-// files, so a script injected into a page cannot load code from anywhere else.
+// !! DELIBERATE WEAKNESS 5 of 9 (continued): no security headers at all !!
+// OWASP Top 10 (2021): A05 Security Misconfiguration. CWE-693 (protection mechanism failure)
+// and CWE-1021 (clickjacking).
+//
+// The secure version sets four headers on every response (SR-09):
+//   * Content-Security-Policy: only allow scripts and styles from our own files. This is what
+//     stops an injected <script> or onerror="..." from running even if an XSS flaw exists.
+//   * X-Frame-Options: stops other sites from showing this app inside a hidden frame.
+//   * X-Content-Type-Options: stops the browser from guessing file types.
+//   * Referrer-Policy: stops the address of a page leaking to other sites.
+// This version sends none of them, so the XSS attacks in weaknesses 7 to 9 run freely.
 function setSecurityHeaders(request, response, next) {
-  response.set(
-    'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
-  );
-  response.set('X-Frame-Options', 'DENY'); // the same protection for older browsers
-  response.set('X-Content-Type-Options', 'nosniff');
-  response.set('Referrer-Policy', 'no-referrer');
   next();
 }
 

@@ -125,13 +125,18 @@ function readCookie(request, cookieName) {
   return null;
 }
 
-// HttpOnly keeps scripts from reading the cookie. SameSite=Lax stops other sites from
-// sending it with form posts. Secure is switched on when the page is served over HTTPS (SR-04).
+// !! DELIBERATE WEAKNESS 4 of 9: weak session cookie settings !!
+// OWASP Top 10 (2021): A05 Security Misconfiguration (also A07 Identification and
+// Authentication Failures). CWE-1004 (no HttpOnly) and CWE-1275 (no SameSite).
+//
+// What is missing compared with the secure version:
+//   * HttpOnly is off, so any script on the page can read document.cookie. Combined with an
+//     XSS flaw (weaknesses 7 to 9), an attacker can steal the session and sign in as the victim.
+//   * SameSite is not set, so other websites can make the browser send this cookie along
+//     with requests they trigger.
+//   * Secure is off, so over plain HTTP the cookie travels in the clear.
 function cookieOptions(request) {
   return {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: request.secure,
     path: '/'
   };
 }
