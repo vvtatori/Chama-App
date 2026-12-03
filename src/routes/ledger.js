@@ -13,17 +13,34 @@ const router = express.Router();
 // Helpers
 // ---------------------------------------------------------------------------
 
-// Short messages shown on the ledger after a change. The address only carries a fixed
-// code such as ?notice=recorded, never message text.
+// Short messages shown on the ledger after a change, such as ?notice=recorded.
 const LEDGER_NOTICES = {
   recorded: 'The payment was recorded.',
   corrected: 'The contribution was corrected.',
   voided: 'The contribution was voided.'
 };
 
+// !! DELIBERATE WEAKNESS 7 of 9: reflected cross-site scripting (XSS) !!
+// OWASP Top 10 (2021): A03 Injection. CWE-79.
+//
+// The secure version only accepts a short fixed code (recorded, corrected or voided) and
+// looks the sentence up in the table above, so nobody can put their own words on the page.
+// This version is "helpful": if the code is not in the table it simply hands back whatever
+// text was in the address. The page then prints that text as raw HTML (see contributions.ejs).
+//
+// Try it while signed in, by opening:
+//     /contributions?notice=<img src=x onerror="alert(document.cookie)">
+// The text comes straight back inside the page and the browser runs it. An attacker only has
+// to get a signed-in treasurer to click a link like that. Nothing is stored. The attack lives
+// in the link, which is why it is called "reflected".
 function findNotice(value) {
   const code = readText(value);
-  return Object.hasOwn(LEDGER_NOTICES, code) ? LEDGER_NOTICES[code] : undefined;
+
+  if (Object.hasOwn(LEDGER_NOTICES, code)) {
+    return LEDGER_NOTICES[code];
+  }
+
+  return code === '' ? undefined : code;
 }
 
 // Shown both for a record that does not exist and for one the person may not see, so the

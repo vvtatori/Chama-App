@@ -23,8 +23,11 @@
   <% } %>
 </div>
 
+<%# WEAKNESS 7 (reflected XSS): the message below is printed as raw HTML, with no escaping.
+    The secure version uses the escaping tag instead, which turns the characters that start
+    a tag into harmless text. %>
 <% if (locals.successMessage) { %>
-  <p class="message message-success" role="status"><%= successMessage %></p>
+  <p class="message message-success" role="status"><%- successMessage %></p>
 <% } %>
 
 <p class="active-total">Active total: <strong><%= activeTotalText %></strong></p>
