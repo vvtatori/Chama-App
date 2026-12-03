@@ -9,14 +9,19 @@ class RuleError extends Error {
   }
 }
 
-// Shows the shared error page. Only the plain text passed in ever reaches the browser,
-// so SQL text, file paths and stack traces stay on the server (SR-09).
-function renderErrorPage(response, statusCode, heading, message) {
+// Shows the shared error page.
+// !! DELIBERATE WEAKNESS 3 of 9: verbose error messages !!
+// OWASP Top 10 (2021): A05 Security Misconfiguration. CWE-209 (error message with sensitive
+// information). This version can also show technical "details" to the visitor. The secure
+// version only ever shows the short plain text, so SQL text, file paths and stack traces stay
+// on the server (SR-09).
+function renderErrorPage(response, statusCode, heading, message, details) {
   response.status(statusCode).render('error', {
     pageTitle: heading,
     statusCode,
     heading,
-    message
+    message,
+    details
   });
 }
 

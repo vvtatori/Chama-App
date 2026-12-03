@@ -60,9 +60,13 @@ app.use((request, response) => {
   renderErrorPage(response, 404, 'Page not found', 'The page you asked for does not exist.');
 });
 
-// Anything that goes wrong lands here. The full error is written to the server console only.
-// The browser gets a short, generic message (SR-09). Express needs the four arguments to
-// treat this as an error handler, even though "next" is not used.
+// Anything that goes wrong lands here.
+// !! DELIBERATE WEAKNESS 3 of 9 (continued): the full error is sent to the browser !!
+// The message and the stack trace show file names, line numbers and, for database errors,
+// the SQL text. An attacker who is probing for SQL injection learns table and column names
+// from these pages. The secure version writes the error to the console only and shows a
+// short, generic message. Express needs the four arguments to treat this as an error
+// handler, even though "next" is not used.
 app.use((error, request, response, next) => {
   console.error(error);
 
@@ -70,13 +74,9 @@ app.use((error, request, response, next) => {
     return next(error);
   }
 
-  const isClientError = error.status >= 400 && error.status < 500;
+  const statusCode = error.status >= 400 && error.status < 500 ? error.status : 500;
 
-  if (isClientError) {
-    return renderErrorPage(response, error.status, 'Request not accepted', 'The request could not be processed.');
-  }
-
-  return renderErrorPage(response, 500, 'Something went wrong', 'The request could not be completed. Please try again.');
+  return renderErrorPage(response, statusCode, 'Something went wrong', error.message, error.stack);
 });
 
 module.exports = app;

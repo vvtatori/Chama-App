@@ -81,6 +81,14 @@ router.post('/sign-in', async (request, response) => {
   const password = readText(body.password);
   const limiterKey = buildLimiterKey(email, request.ip);
 
+  // !! DELIBERATE WEAKNESS 2 of 9: secrets written to the log !!
+  // OWASP Top 10 (2021): A09 Security Logging and Monitoring Failures (and A02). CWE-532.
+  // The typed password is printed in plain text. Anyone who can read the server console,
+  // a log file or a log-collection service can now read every password people type,
+  // including the ones that are wrong by only one letter.
+  // The secure version never logs the email or the password.
+  console.log('Sign-in attempt for', email, 'with password', password);
+
   // Too many failures: refuse straight away, before the password is even looked at (SR-03).
   // This happens for known and unknown emails alike, so it does not reveal which exist.
   if (signInLimiter.isBlocked(limiterKey)) {

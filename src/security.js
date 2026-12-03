@@ -1,89 +1,35 @@
 const crypto = require('node:crypto');
-const { promisify } = require('node:util');
-
-const scrypt = promisify(crypto.scrypt);
 
 // ---------------------------------------------------------------------------
-// Password hashing
+// Password hashing  (INSECURE VERSION)
 // ---------------------------------------------------------------------------
-// scrypt is built into Node, so there is nothing extra to install. These settings are
-// one of the combinations in the OWASP Password Storage Cheat Sheet. A higher cost
-// makes guessing slower for an attacker, but it also makes every sign-in slower and
-// uses about 128 MB of memory for a moment. That is fine for a local prototype.
-const SCRYPT_COST = 131072; // 2 to the power of 17
-const SCRYPT_BLOCK_SIZE = 8;
-const SCRYPT_PARALLELISM = 1;
-const SCRYPT_KEY_LENGTH = 64;
-const SCRYPT_MAXIMUM_MEMORY = 256 * 1024 * 1024; // Node refuses to run scrypt above its default limit, so we raise it.
-
-// Unicode normalisation makes sure the same typed password always produces the same bytes.
-function normalisePassword(password) {
-  return password.normalize('NFKC');
-}
-
-// Returns one text value: scrypt$cost$blockSize$parallelism$salt$hash.
-// The settings are stored with the hash, so they can be changed later without
-// breaking passwords that were saved with the old settings.
+// !! DELIBERATE WEAKNESS 1 of 9: sensitive data exposure through weak password storage !!
+// OWASP Top 10 (2021): A02 Cryptographic Failures. CWE-327 (broken algorithm) and CWE-759
+// (hash with no salt).
+//
+// What is wrong here:
+//   * MD5 is a fast, old hash. A modern graphics card can try billions of guesses a second.
+//   * There is no salt, so the same password always gives the same hash. Two users with the
+//     same password can be spotted at a glance, and ready-made "rainbow tables" of common
+//     passwords work straight away.
+//   * If someone copies the database file, most passwords can be cracked within minutes.
+//
+// The secure branch fixes this with scrypt, a random salt for every user and a high work cost.
 async function hashPassword(password) {
-  const salt = crypto.randomBytes(16);
-  const derivedKey = await scrypt(normalisePassword(password), salt, SCRYPT_KEY_LENGTH, {
-    N: SCRYPT_COST,
-    r: SCRYPT_BLOCK_SIZE,
-    p: SCRYPT_PARALLELISM,
-    maxmem: SCRYPT_MAXIMUM_MEMORY
-  });
-
-  return [
-    'scrypt',
-    SCRYPT_COST,
-    SCRYPT_BLOCK_SIZE,
-    SCRYPT_PARALLELISM,
-    salt.toString('base64'),
-    derivedKey.toString('base64')
-  ].join('$');
+  return crypto.createHash('md5').update(password).digest('hex');
 }
 
-// Returns true only when the password matches the stored hash.
-// Anything that looks wrong (a damaged hash, odd settings) simply returns false.
+// Returns true when the MD5 of the typed password equals the stored value.
+// (The secure version also compares in constant time. This one does not.)
 async function verifyPassword(password, storedHash) {
-  const parts = String(storedHash).split('$');
-
-  if (parts.length !== 6 || parts[0] !== 'scrypt') {
-    return false;
-  }
-
-  try {
-    const cost = Number(parts[1]);
-    const blockSize = Number(parts[2]);
-    const parallelism = Number(parts[3]);
-    const salt = Buffer.from(parts[4], 'base64');
-    const expectedKey = Buffer.from(parts[5], 'base64');
-
-    const actualKey = await scrypt(normalisePassword(password), salt, expectedKey.length, {
-      N: cost,
-      r: blockSize,
-      p: parallelism,
-      maxmem: SCRYPT_MAXIMUM_MEMORY
-    });
-
-    // timingSafeEqual takes the same time however many bytes match, so it does not leak how close a guess was.
-    return crypto.timingSafeEqual(actualKey, expectedKey);
-  } catch (error) {
-    return false;
-  }
+  const typedHash = crypto.createHash('md5').update(password).digest('hex');
+  return typedHash === String(storedHash);
 }
 
-// When someone signs in with an email that has no account, we still run one hash
-// check against this made-up hash. That way a wrong email and a wrong password take
-// about the same time, and the response time does not reveal which emails exist.
-let dummyHashPromise = null;
-
+// Kept so the rest of the code still has the same function names. The secure version uses
+// this to make "unknown email" and "wrong password" take the same time. Here it does nothing useful.
 function getDummyHash() {
-  if (dummyHashPromise === null) {
-    dummyHashPromise = hashPassword('a password that nobody uses');
-  }
-
-  return dummyHashPromise;
+  return hashPassword('a password that nobody uses');
 }
 
 // ---------------------------------------------------------------------------

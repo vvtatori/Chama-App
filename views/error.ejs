@@ -7,8 +7,8 @@
     heading     optional short title.
     message     optional plain-language sentence.
 
-  Only a safe, generic message is ever shown here. SQL text, file paths and stack
-  traces must never reach this page (SR-09).
+  INSECURE VERSION: this page also prints "details" (the stack trace) when the route
+  passes them in. On the secure branch only the generic message is shown here (SR-09).
 %>
 <section class="form-card">
   <% if (locals.statusCode) { %>
@@ -17,6 +17,11 @@
 
   <h1><%= locals.heading || 'Something went wrong' %></h1>
   <p><%= locals.message || 'The request could not be completed. Please try again.' %></p>
+
+  <%# Weakness 3: technical details shown to every visitor. %>
+  <% if (locals.details) { %>
+    <pre class="error-details"><%= details %></pre>
+  <% } %>
 
   <p class="form-links">
     <% if (locals.currentUser) { %>
