@@ -845,7 +845,8 @@ test('TC-FR-13: a link works only once', async () => {
   const fields = { password: NEW_PASSWORD, passwordConfirmation: NEW_PASSWORD };
 
   const first = await createClient().submitForm(resetPath, resetPath, fields);
-  const second = await createClient().submitForm(resetPath, resetPath, { password: 'another-long-password-1', passwordConfirmation: 'another-long-password-1' });
+  // The used link shows an error page with no form, so the CSRF token comes from another page.
+  const second = await createClient().submitForm('/forgot-password', resetPath, { password: 'another-long-password-1', passwordConfirmation: 'another-long-password-1' });
   const opened = await createClient().get(resetPath);
 
   assert.strictEqual(first.status, 303);
