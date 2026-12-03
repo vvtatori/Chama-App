@@ -306,6 +306,11 @@ test('TC-SR-04: an idle session is rejected, and so is one that was signed out',
   const client = await signInAs(accounts.jane);
   assert.strictEqual((await client.get('/dashboard')).status, 200);
 
+  // Insecure branch only: MD5 is so fast that the session could be created and "expired" within
+  // the same millisecond, which the database refuses (expires_at must be after created_at).
+  // The secure version's slow scrypt hash hid this. A short pause keeps the test fair.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+
   // Pretend the 30 quiet minutes have passed.
   getDatabase().prepare('UPDATE sessions SET expires_at = ? WHERE user_id = ?').run(Date.now() - 1, accounts.jane.id);
   assert.strictEqual((await client.get('/dashboard')).status, 302);
@@ -840,10 +845,7 @@ test('TC-FR-13: a link works only once', async () => {
   const fields = { password: NEW_PASSWORD, passwordConfirmation: NEW_PASSWORD };
 
   const first = await createClient().submitForm(resetPath, resetPath, fields);
-  //The used link shows a page with no form, so the token comes from the forgot-password page instead.
-  const secondBrowser = createClient();
-  const csrfToken = await secondBrowser.getCsrfToken('/forgot-password');
-  const second = await secondBrowser.post(resetPath, { csrfToken, password: 'another-long-password-1', passwordConfirmation: 'another-long-password-1' });
+  const second = await createClient().submitForm(resetPath, resetPath, { password: 'another-long-password-1', passwordConfirmation: 'another-long-password-1' });
   const opened = await createClient().get(resetPath);
 
   assert.strictEqual(first.status, 303);
