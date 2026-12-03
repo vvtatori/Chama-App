@@ -8,8 +8,6 @@ const recovery = require('../recovery');
 const { RuleError } = require('../errors');
 const {
   hashPassword,
-  verifyPassword,
-  getDummyHash,
   normaliseEmail,
   readText,
   checkEmail,
@@ -101,11 +99,32 @@ router.post('/sign-in', async (request, response) => {
     });
   }
 
-  const user = getDatabase().prepare('SELECT id, password_hash FROM users WHERE email = ?').get(email);
+  // !! DELIBERATE WEAKNESS 6 of 9: SQL injection !!
+  // OWASP Top 10 (2021): A03 Injection. CWE-89.
+  //
+  // The email and the password hash are glued straight into the SQL text. The database cannot
+  // tell which part is the query and which part is the visitor's input, so a visitor can
+  // change the meaning of the query.
+  //
+  // Try it (on the insecure branch only), typing this in the Email box with any password:
+  //     grace.achieng@example.com' --
+  // The query becomes:
+  //     SELECT ... WHERE email = 'grace.achieng@example.com' --' AND password_hash = '...'
+  // The two dashes start a comment, so the password check is thrown away and the treasurer
+  // account opens with no password at all. Typing   ' OR 1=1 --   signs in as the first
+  // account in the table. A stray single quote on its own makes the query invalid and the
+  // error page (weakness 3) prints the SQL.
+  //
+  // The secure version uses a placeholder (WHERE email = ?). The database then treats the
+  // email purely as data, whatever characters it contains, and the password is checked
+  // separately with a slow, salted hash.
+  const typedPasswordHash = await hashPassword(password);
+  const unsafeQuery =
+    "SELECT id, password_hash FROM users WHERE email = '" + email + "' AND password_hash = '" + typedPasswordHash + "'";
+  const user = getDatabase().prepare(unsafeQuery).get();
 
-  // For an unknown email we still check a made-up hash, so both cases take about the same time.
-  const storedHash = user ? user.password_hash : await getDummyHash();
-  const passwordIsCorrect = await verifyPassword(password, storedHash);
+  // The database has already compared the password, so a row means the sign-in is accepted.
+  const passwordIsCorrect = Boolean(user);
 
   if (!user || !passwordIsCorrect) {
     signInLimiter.recordAttempt(limiterKey);
